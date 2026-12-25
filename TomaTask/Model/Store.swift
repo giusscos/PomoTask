@@ -16,7 +16,9 @@ typealias RenewalState = StoreKit.Product.SubscriptionInfo.RenewalState // the r
 @Observable
 class Store {
     private(set) var subscriptions: [Product] = []
-    var purchasedSubscriptions: [Product] = []
+    /// What the person owns, straight from StoreKit's transactions. IDs rather than products, because a plan
+    /// that is no longer sold can't be looked up, and its subscribers must keep Pro.
+    private(set) var purchasedProductIDs: Set<String> = []
     private var subscriptionGroupStatus: RenewalState?
     var isLoading: Bool = true
 
@@ -24,7 +26,7 @@ class Store {
     static let yearlyID = "pt_4999_1y_7d0"
     static let monthlyID = "pt_499_1m_7d0"
     static let lifetimeID = "pt_lifetime"
-    private let productIds: [String] = [Store.weeklyID, Store.monthlyID, Store.yearlyID, Store.lifetimeID]
+    private let productIds: [String] = [Store.monthlyID, Store.yearlyID, Store.lifetimeID]
     
     let groupId: String = "21571698"
 
@@ -111,7 +113,7 @@ class Store {
         }
     }
     
-    /// In paywall order. Weekly is retired: it stays in `productIds` so current subscribers keep Pro.
+    /// In paywall order. Weekly is retired and never offered.
     var paywallProducts: [Product] {
         [Self.lifetimeID, Self.yearlyID, Self.monthlyID].compactMap { id in subscriptions.first { $0.id == id } }
     }
@@ -136,10 +138,9 @@ class Store {
     
     @MainActor
     func updateCustomerProductStatus() async {
-        // Build the next list first, then assign once. Clearing `purchasedSubscriptions`
-        // mid-refresh briefly makes `isSubscribed` false and remounts ProgressiveTimerView
-        // (locked paywall flash + dial animating from 0 every ~60s poll).
-        var nextPurchased: [Product] = []
+        // Collect first, then assign once. Clearing the set mid-refresh briefly locks Pro and remounts
+        // ProgressiveTimerView (paywall flash + dial animating from 0 every ~60s poll).
+        var next: Set<String> = []
 
         for await result in Transaction.currentEntitlements {
             do {
@@ -148,9 +149,7 @@ class Store {
                 
                 switch transaction.productType {
                 case .autoRenewable, .nonConsumable:
-                    if let subscription = await product(for: transaction.productID) {
-                        nextPurchased.append(subscription)
-                    }
+                    next.insert(transaction.productID)
                 default:
                     break
                 }
@@ -159,38 +158,16 @@ class Store {
             }
         }
 
-        let nextIDs = nextPurchased.map(\.id)
-        let currentIDs = purchasedSubscriptions.map(\.id)
-        if nextIDs != currentIDs {
-            purchasedSubscriptions = nextPurchased
+        if next != purchasedProductIDs {
+            purchasedProductIDs = next
         }
     }
 
-    /// Immediately adds a product to purchasedSubscriptions after a verified purchase,
+    /// Unlocks a product right after a verified purchase,
     /// before Transaction.currentEntitlements reflects the new entitlement.
     @MainActor
     func grantProduct(_ product: Product) {
-        if !purchasedSubscriptions.contains(where: { $0.id == product.id }) {
-            purchasedSubscriptions.append(product)
-        }
-    }
-
-    /// Prefer the cached catalog; fetch by ID if missing so entitlements still unlock Pro.
-    @MainActor
-    private func product(for productID: String) async -> Product? {
-        if let cached = subscriptions.first(where: { $0.id == productID }) {
-            return cached
-        }
-        do {
-            let products = try await Product.products(for: [productID])
-            if let product = products.first {
-                subscriptions.append(product)
-                return product
-            }
-        } catch {
-            print("Failed product lookup for \(productID): \(error)")
-        }
-        return nil
+        purchasedProductIDs.insert(product.id)
     }
 }
 

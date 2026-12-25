@@ -32,7 +32,7 @@ struct TabBarViewController: View {
     }
     
     private var isSubscribed: Bool {
-        Store.bypassPaywall || !store.purchasedSubscriptions.isEmpty
+        Store.bypassPaywall || !store.purchasedProductIDs.isEmpty
     }
     
     private var showOnboarding: Binding<Bool> {

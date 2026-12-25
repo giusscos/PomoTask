@@ -25,7 +25,7 @@ struct WatchStatisticsView: View {
     @State private var showingPaywall = false
     
     var isSubscribed: Bool {
-        !store.purchasedSubscriptions.isEmpty
+        !store.purchasedProductIDs.isEmpty
     }
     
     var filteredStatistics: [Statistics] {

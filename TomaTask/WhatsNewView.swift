@@ -49,7 +49,7 @@ struct WhatsNewView: View {
     @State private var showingReview = false
 
     private var visibleFeatures: [WhatsNewFeature] {
-        let isSubscribed = !store.purchasedSubscriptions.isEmpty
+        let isSubscribed = !store.purchasedProductIDs.isEmpty
         return newFeatures.filter { !(isSubscribed && $0.hiddenForSubscribers) }
     }
 

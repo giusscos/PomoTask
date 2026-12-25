@@ -24,7 +24,7 @@ struct AppIconSelectionView: View {
     ]
 
     private var isSubscribed: Bool {
-        Store.bypassPaywall || !store.purchasedSubscriptions.isEmpty
+        Store.bypassPaywall || !store.purchasedProductIDs.isEmpty
     }
 
     private func displayName(for icon: String) -> String {

@@ -18,7 +18,7 @@ struct OnboardingPaywallView: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .task {
                 await store.updateCustomerProductStatus()
-                if !store.purchasedSubscriptions.isEmpty {
+                if !store.purchasedProductIDs.isEmpty {
                     completeOnboarding()
                 }
             }

@@ -80,7 +80,7 @@ struct PaywallView: View {
     @State private var isPurchasing = false
     @State private var purchaseError: String?
 
-    private var isSubscribed: Bool { !store.purchasedSubscriptions.isEmpty }
+    private var isSubscribed: Bool { !store.purchasedProductIDs.isEmpty }
 
     private var freeSessionsLeft: Int {
         max(ProgressiveTrial.freeSessionLimit - freeSessionsUsed, 0)

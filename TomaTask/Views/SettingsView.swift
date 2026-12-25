@@ -23,12 +23,12 @@ struct SettingsView: View {
     @AppStorage(SessionAlertStorage.notificationEnabled) private var notificationEnabled = true
 
     private var isSubscribed: Bool {
-        Store.bypassPaywall || !store.purchasedSubscriptions.isEmpty
+        Store.bypassPaywall || !store.purchasedProductIDs.isEmpty
     }
 
     /// What to call the plan someone is on. `nil` when it can't be told (screenshot runs).
     private var planName: LocalizedStringKey? {
-        let ids = store.purchasedSubscriptions.map(\.id)
+        let ids = store.purchasedProductIDs
         if ids.contains(Store.lifetimeID) { return "Lifetime" }
         if ids.contains(Store.yearlyID) { return "Yearly" }
         if ids.contains(Store.monthlyID) { return "Monthly" }
@@ -37,12 +37,12 @@ struct SettingsView: View {
     }
 
     private var ownsLifetime: Bool {
-        store.purchasedSubscriptions.contains { $0.id == Store.lifetimeID }
+        store.purchasedProductIDs.contains(Store.lifetimeID)
     }
 
     /// Lifetime owners may still have a subscription running that they'll want to cancel.
     private var hasSubscription: Bool {
-        store.purchasedSubscriptions.contains { $0.id != Store.lifetimeID }
+        store.purchasedProductIDs.contains { $0 != Store.lifetimeID }
     }
 
     var body: some View {

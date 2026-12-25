@@ -821,7 +821,7 @@ struct ProgressiveTimerView: View {
 
         if !isBreakTime {
             ReviewPrompt.recordCompletedFocusBlock()
-            countsAsFreeSession = store.purchasedSubscriptions.isEmpty
+            countsAsFreeSession = store.purchasedProductIDs.isEmpty
             finishedBlock = FocusSession(
                 startedAt: Date().addingTimeInterval(-selectedTime),
                 focusSeconds: selectedTime,
