@@ -17,7 +17,7 @@ struct TomaTaskWatch_Watch_AppApp: App {
         WatchSessionManager.shared.activate()
         WatchSessionNotifier.requestPermissionIfNeeded()
         do {
-            container = try ModelContainer(for: TomaTask.self, Statistics.self)
+            container = try ModelContainer(for: TomaTask.self, Statistics.self, FocusSession.self)
         } catch {
             fatalError("Failed to initialize ModelContainer")
         }

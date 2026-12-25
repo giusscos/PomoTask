@@ -5,12 +5,13 @@
 //  Created by Giuseppe Cosenza on 22/10/24.
 //
 
+import SwiftData
 import SwiftUI
 import TipKit
 
 let screenSize = UIScreen.main.bounds.height
 
-let defaultAppIcon = "TomatoAppIcon"
+let defaultAppIcon = "TomatoDialAppIcon"
 
 struct TabBarViewController: View {
     @Environment(Store.self) private var store
@@ -41,6 +42,18 @@ struct TabBarViewController: View {
         )
     }
     
+    /// Closing the sheet in any way counts as seen.
+    private var showWhatsNew: Binding<Bool> {
+        Binding(
+            get: { isShowingWhatsNew },
+            set: {
+                guard !$0 else { return }
+                hasSeenWhatsNew = true
+                whatsNewLastSeenVersion = WhatsNew.version
+            }
+        )
+    }
+    
     var body: some View {
         VStack {
             TabView(selection: $selectedTab) {
@@ -48,6 +61,7 @@ struct TabBarViewController: View {
                     NavigationStack {
                         StatisticsView()
                     }
+                    .tint(BrandColors.tomatoRed)
                 }
                 
                 Tab("Progressive", systemImage: "dial.medium", value: .progressive) {
@@ -58,30 +72,45 @@ struct TabBarViewController: View {
                             ProgressiveLockedView()
                         }
                     }
+                    .tint(BrandColors.tomatoRed)
                 }
                 
                 Tab("Classic", systemImage: "timer", value: .classic) {
                     ClassicTabView()
+                        .tint(BrandColors.tomatoRed)
                 }
                 
                 Tab("Settings", systemImage: "gear", value: .settings) {
                     NavigationStack {
                         SettingsView(appIcon: $appIcon)
                     }
+                    .tint(BrandColors.tomatoRed)
                 }
             }
             // Tab bar on compact width; on regular width (iPhone Duo inner display, iPad)
             // it can expand into a sidebar.
             .tabViewStyle(.sidebarAdaptable)
+            // Black in light mode, white in dark, also for the selected tab. Each tab sets its own tint back.
+            .tint(.primary)
         }
         .onAppear {
             UITextField.appearance().clearButtonMode = .whileEditing
+            // The system knows the real icon; a stored name can be an earlier default.
+            appIcon = UIApplication.shared.alternateIconName ?? defaultAppIcon
             // Existing users who already saw WhatsNew skip first-launch onboarding.
             if hasSeenWhatsNew && !hasCompletedOnboarding {
                 hasCompletedOnboarding = true
             }
             SharedStatsSync.publish(using: modelContext)
             updateStartTimerTipEligibility()
+            #if DEBUG
+            switch UserDefaults.standard.string(forKey: "screenshotTab") {
+            case "statistics": selectedTab = .statistics
+            case "classic": selectedTab = .classic
+            case "settings": selectedTab = .settings
+            default: break
+            }
+            #endif
         }
         .onChange(of: hasCompletedOnboarding) { updateStartTimerTipEligibility() }
         .onChange(of: whatsNewLastSeenVersion) { updateStartTimerTipEligibility() }
@@ -101,7 +130,7 @@ struct TabBarViewController: View {
             OnboardingRootView()
                 .environment(store)
         }
-        .fullScreenCover(isPresented: .constant(isShowingWhatsNew)) {
+        .sheet(isPresented: showWhatsNew) {
             WhatsNewView()
                 .environment(store)
         }

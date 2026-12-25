@@ -21,6 +21,8 @@ enum ReviewPrompt {
     static let completedFocusBlocksKey = "reviewCompletedFocusBlocks"
     static let lastRequestedVersionKey = "reviewLastRequestedVersion"
     static let minimumCompletedFocusBlocks = 3
+    /// Opens the App Store page with the review form.
+    static let writeReviewURL = URL(string: "https://apps.apple.com/app/id6736973019?action=write-review")!
 
     private static var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""

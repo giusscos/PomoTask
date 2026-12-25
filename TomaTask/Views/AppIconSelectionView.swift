@@ -15,20 +15,23 @@ struct AppIconSelectionView: View {
     let store: Store
 
     @State private var iconSwitchError: String?
+    @State private var showingPaywall = false
 
     let appIconSet: [String] = [
-        defaultAppIcon,
+        defaultAppIcon, "TomatoAppIcon", "TomatoSliceAppIcon",
         "TomatoMinimalClassic", "LemonClassic", "EggPlantClassic", "CarrotClassic",
         "CarrotAppIcon", "EggPlantAppIcon", "LemonAppIcon"
     ]
 
     private var isSubscribed: Bool {
-        !store.purchasedSubscriptions.isEmpty
+        Store.bypassPaywall || !store.purchasedSubscriptions.isEmpty
     }
 
     private func displayName(for icon: String) -> String {
         switch icon {
         case defaultAppIcon:          return "Default"
+        case "TomatoAppIcon":         return "Tomato"
+        case "TomatoSliceAppIcon":    return "Tomato Slice"
         case "TomatoMinimalClassic":  return "Tomato Classic Minimal"
         case "LemonClassic":          return "Lemon Classic"
         case "EggPlantClassic":       return "Eggplant Classic"
@@ -42,24 +45,30 @@ struct AppIconSelectionView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(spacing: 24) {
                 if let error = iconSwitchError {
                     Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .padding(.horizontal)
+                        .font(.footnote.weight(.semibold))
                 }
 
-                ForEach(appIconSet, id: \.self) { icon in
-                    iconRow(for: icon)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 16)], spacing: 28) {
+                    ForEach(appIconSet, id: \.self) { icon in
+                        iconTile(for: icon)
+                    }
                 }
             }
-            .padding(.horizontal)
-            .padding(.bottom, 24)
-            .padding(.top, 8)
+            .frame(maxWidth: 680)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
+        .fontDesign(.rounded)
+        .foregroundStyle(.white)
+        .background(BrandColors.tomatoRed.ignoresSafeArea())
         .navigationTitle("App Icon")
         .navigationBarTitleDisplayMode(.inline)
+        .background(WhiteNavigationTitle())
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .sheet(isPresented: $showingPaywall) { SubscriptionStoreContentView() }
     }
 
     private func setIcon(_ icon: String) {
@@ -79,67 +88,56 @@ struct AppIconSelectionView: View {
         }
     }
 
-    private func iconRow(for icon: String) -> some View {
-        let isUnlocked = isSubscribed || icon == defaultAppIcon
+    /// Locked icons open the paywall instead of doing nothing.
+    private func iconTile(for icon: String) -> some View {
+        let isUnlocked = isSubscribed || icon == defaultAppIcon || icon == "TomatoAppIcon" // free before, still free
         let isSelected = selectedIcon == icon
 
         return Button {
-            guard isUnlocked else { return }
-            setIcon(icon)
+            if isUnlocked { setIcon(icon) } else { showingPaywall = true }
         } label: {
-            HStack(spacing: 14) {
+            VStack(spacing: 12) {
                 iconImage(for: icon)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 56, height: 56)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .opacity(isUnlocked ? 1 : 0.45)
+                    .frame(width: 96, height: 96)
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+                    .padding(6)
                     .overlay {
-                        if !isUnlocked {
-                            Image(systemName: "lock.fill")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .shadow(color: .black.opacity(0.25), radius: 4, y: 1)
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                .strokeBorder(.white, lineWidth: 3)
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if isSelected || !isUnlocked {
+                            Image(systemName: isSelected ? "checkmark" : "lock.fill")
+                                .font(.system(size: 13, weight: .heavy))
+                                .foregroundStyle(BrandColors.tomatoRed)
+                                .frame(width: 30, height: 30)
+                                .background(.white, in: Circle())
                         }
                     }
 
                 Text(displayName(for: icon))
-                    .font(.body.weight(.semibold))
-                    .fontDesign(.rounded)
-                    .foregroundStyle(isUnlocked ? .primary : .secondary)
-
-                Spacer()
-
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.title3)
-                        .foregroundStyle(OnboardingStyle.tomatoRed)
-                }
+                    .font(.subheadline.weight(.bold))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2, reservesSpace: true)
             }
-            .padding(14)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(.secondarySystemBackground))
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(
-                        isSelected
-                            ? OnboardingStyle.tomatoRed.opacity(0.35)
-                            : Color(.separator).opacity(0.5),
-                        lineWidth: isSelected ? 1.5 : 0.5
-                    )
-            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!isUnlocked)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     static func previewAsset(for icon: String) -> String {
         switch icon {
-        case defaultAppIcon:         return "TomatoPreview"
+        case defaultAppIcon:         return "TomatoDialPreview"
         case "PomoTask":             return "PomoTaskPreview"
+        case "TomatoAppIcon":        return "TomatoPreview"
+        case "TomatoSliceAppIcon":   return "TomatoSlicePreview"
         case "TomatoMinimalClassic": return "TomatoClassicMinimalPreview"
         case "LemonClassic":         return "LemonClassicPreview"
         case "EggPlantClassic":      return "EggPlantClassicPreview"

@@ -1,0 +1,22 @@
+{
+  "images": [
+    {
+      "filename": "TomatoSlicePreview.png",
+      "idiom": "universal"
+    },
+    {
+      "filename": "TomatoSlicePreview-dark.png",
+      "idiom": "universal",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

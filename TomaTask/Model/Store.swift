@@ -22,7 +22,9 @@ class Store {
 
     static let weeklyID = "pt_499_1w"
     static let yearlyID = "pt_4999_1y_7d0"
-    private let productIds: [String] = [Store.weeklyID, Store.yearlyID]
+    static let monthlyID = "pt_499_1m_7d0"
+    static let lifetimeID = "pt_lifetime"
+    private let productIds: [String] = [Store.weeklyID, Store.monthlyID, Store.yearlyID, Store.lifetimeID]
     
     let groupId: String = "21571698"
 
@@ -109,11 +111,9 @@ class Store {
         }
     }
     
-    /// Paywall order: most expensive (yearly) first.
+    /// In paywall order. Weekly is retired: it stays in `productIds` so current subscribers keep Pro.
     var paywallProducts: [Product] {
-        subscriptions
-            .filter { productIds.contains($0.id) }
-            .sorted { $0.price > $1.price }
+        [Self.lifetimeID, Self.yearlyID, Self.monthlyID].compactMap { id in subscriptions.first { $0.id == id } }
     }
     
     @MainActor
@@ -147,7 +147,7 @@ class Store {
                 let transaction = try checkVerified(result)
                 
                 switch transaction.productType {
-                case .autoRenewable:
+                case .autoRenewable, .nonConsumable:
                     if let subscription = await product(for: transaction.productID) {
                         nextPurchased.append(subscription)
                     }

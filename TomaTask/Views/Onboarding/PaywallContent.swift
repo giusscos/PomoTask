@@ -92,9 +92,11 @@ struct PaywallView: View {
 
             if didUnlock {
                 ProWelcomeView { close() }
+                    .clearOfFold()
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
                 paywallContent
+                    .clearOfFold()
                     .transition(.opacity)
             }
         }
@@ -140,10 +142,12 @@ struct PaywallView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 0) {
                     header
-                    featureGrid
                     pricingSection
+                    featureGrid
                     footer
                 }
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
             // Pinned so the purchase button is always visible without scrolling.
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -168,13 +172,12 @@ struct PaywallView: View {
             ZStack {
                 Circle()
                     .fill(.white.opacity(0.18))
-                    .frame(width: 80, height: 80)
+                    .frame(width: 64, height: 64)
                 Image(systemName: "dial.medium.fill")
-                    .font(.system(size: 34, weight: .semibold))
+                    .font(.system(size: 28, weight: .semibold))
                     .foregroundStyle(.white)
             }
-            .padding(.top, 36)
-            .padding(.bottom, 4)
+            .padding(.top, 28)
             .onboardingPop(delay: 0.05)
 
             Text(verbatim: "PomoTask Pro")
@@ -201,7 +204,6 @@ struct PaywallView: View {
 
     // MARK: - Features
 
-    // Two-column grid keeps all features and the plans above the fold on most phones.
     private var featureGrid: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             ForEach(Array(proFeatures.enumerated()), id: \.element.id) { index, feature in
@@ -234,7 +236,7 @@ struct PaywallView: View {
             }
         }
         .padding(.horizontal, 24)
-        .padding(.bottom, 20)
+        .padding(.top, 20)
     }
 
     // MARK: - Pricing
@@ -244,7 +246,8 @@ struct PaywallView: View {
         if store.paywallProducts.isEmpty {
             placeholderPricing
         } else {
-            VStack(spacing: 10) {
+            // Room for the yearly badge, which sits on the card's top edge.
+            VStack(spacing: 14) {
                 ForEach(store.paywallProducts) { product in
                     productCard(product)
                 }
@@ -256,7 +259,8 @@ struct PaywallView: View {
     private func planName(for product: Product) -> String {
         switch product.id {
         case Store.yearlyID: String(localized: "Yearly")
-        case Store.weeklyID: String(localized: "Weekly")
+        case Store.monthlyID: String(localized: "Monthly")
+        case Store.lifetimeID: String(localized: "Lifetime")
         default: product.displayName
         }
     }
@@ -272,18 +276,11 @@ struct PaywallView: View {
         } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(verbatim: planName(for: product))
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                        if hasEligibleTrial(product), let trial = product.freeTrialText {
-                            badge(String(localized: "\(trial) FREE").uppercased(), filled: true)
-                        } else if isYearly {
-                            badge(String(localized: "BEST VALUE"), filled: false)
-                        }
-                    }
+                    Text(verbatim: planName(for: product))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
                     Text(verbatim: planSubtitle(for: product))
-                        .font(.system(size: 12, weight: isYearly && savingsPercent(for: product) != nil ? .bold : .medium))
+                        .font(.system(size: 12, weight: isYearly ? .bold : .medium))
                         .foregroundStyle(PaywallStyle.secondaryText)
                 }
 
@@ -315,25 +312,41 @@ struct PaywallView: View {
                         }
                     }
             }
+            .overlay(alignment: .topTrailing) {
+                if isYearly {
+                    badge(yearlyBadgeText(for: product))
+                        .padding(.trailing, 14)
+                        .offset(y: -9)
+                }
+            }
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.selection, trigger: selectedProductID)
     }
 
-    private func badge(_ text: String, filled: Bool) -> some View {
-        Text(verbatim: text)
-            .font(.system(size: 9, weight: .heavy).width(.expanded))
-            .foregroundStyle(filled ? PaywallStyle.background : .white)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(filled ? .white : .white.opacity(0.25), in: Capsule())
+    private func yearlyBadgeText(for product: Product) -> String {
+        if let percent = savingsPercent(for: product) {
+            return String(localized: "BEST VALUE · SAVE \(percent)%")
+        }
+        return String(localized: "BEST VALUE")
     }
 
-    /// Yearly vs. 52 weekly payments, rounded down so we never overstate the saving.
+    private func badge(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.system(size: 10, weight: .heavy))
+            .foregroundStyle(PaywallStyle.background)
+            .lineLimit(1)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(.white, in: Capsule())
+    }
+
+    /// Yearly vs. twelve monthly payments, rounded down so we never overstate the saving.
     private func savingsPercent(for yearly: Product) -> Int? {
         guard yearly.id == Store.yearlyID,
-              let weekly = store.paywallProducts.first(where: { $0.id == Store.weeklyID }) else { return nil }
-        let fullYear = NSDecimalNumber(decimal: weekly.price * 52).doubleValue
+              let monthly = store.paywallProducts.first(where: { $0.id == Store.monthlyID })
+        else { return nil }
+        let fullYear = NSDecimalNumber(decimal: monthly.price * 12).doubleValue
         let yearlyPrice = NSDecimalNumber(decimal: yearly.price).doubleValue
         guard fullYear > 0, yearlyPrice < fullYear else { return nil }
         let percent = Int(((fullYear - yearlyPrice) / fullYear * 100).rounded(.down))
@@ -343,18 +356,20 @@ struct PaywallView: View {
     private func planSubtitle(for product: Product) -> String {
         switch product.id {
         case Store.yearlyID:
-            if let percent = savingsPercent(for: product) {
-                return String(localized: "\(product.weeklyEquivalentText)/week · save \(percent)%")
+            if hasEligibleTrial(product), let trial = product.freeTrialText {
+                return String(localized: "\(trial) free · \(product.monthlyEquivalentText)/month")
             }
-            return String(localized: "Billed yearly")
+            return String(localized: "\(product.monthlyEquivalentText)/month")
+        case Store.lifetimeID:
+            return String(localized: "Pay once, yours forever")
         default:
-            return String(localized: "Billed weekly")
+            return String(localized: "Billed monthly")
         }
     }
 
     private var placeholderPricing: some View {
         VStack(spacing: 10) {
-            ForEach(["Yearly", "Weekly"], id: \.self) { name in
+            ForEach(["Lifetime", "Yearly", "Monthly"], id: \.self) { name in
                 HStack {
                     Text(LocalizedStringKey(name))
                         .font(.system(size: 15, weight: .semibold))
@@ -382,6 +397,9 @@ struct PaywallView: View {
     /// What the user will be charged, shown right under the button (required for free trials).
     private var ctaDisclosure: String? {
         guard let product = selectedProduct else { return nil }
+        guard product.subscription != nil else {
+            return String(localized: "One payment of \(product.displayPrice). No subscription.")
+        }
         if hasEligibleTrial(product), let trial = product.freeTrialText {
             return String(localized: "\(trial) free, then \(product.pricePerPeriodText). Cancel anytime.")
         }
@@ -401,6 +419,8 @@ struct PaywallView: View {
             }
         }
         .padding(.horizontal, 24)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
     }
 
     private var purchaseButton: some View {
@@ -566,6 +586,7 @@ private struct ProWelcomeView: View {
                 .padding(.bottom, 44)
                 .opacity(appeared ? 1 : 0)
             }
+            .frame(maxWidth: 520, maxHeight: 860)
         }
         .sensoryFeedback(.success, trigger: appeared)
         .onAppear {
@@ -630,9 +651,9 @@ extension Product {
         }
     }
 
-    /// Price divided by 52, formatted in the storefront currency. Only meaningful for yearly plans.
-    var weeklyEquivalentText: String {
-        (price / 52).formatted(priceFormatStyle)
+    /// Price divided by 12, formatted in the storefront currency. Only meaningful for yearly plans.
+    var monthlyEquivalentText: String {
+        (price / 12).formatted(priceFormatStyle)
     }
 }
 

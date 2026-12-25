@@ -280,7 +280,7 @@ private struct LargeStatsWidgetView: View {
 // MARK: - Shared chrome
 
 private struct StatsWidgetMetricChip: View {
-    let title: String
+    let title: LocalizedStringKey
     let value: String
     let icon: String
     let color: Color

@@ -10,42 +10,38 @@ struct ProgressiveLockedView: View {
     @State private var showingPaywall = false
     
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
-            
-            Image(systemName: "dial.medium.fill")
-                .font(.system(size: 64, weight: .semibold))
-                .foregroundStyle(OnboardingStyle.tomatoRed)
-            
-            Text("Progressive Timer")
-                .font(.title.weight(.bold))
-                .fontDesign(.rounded)
-            
-            Text("You’ve used your \(ProgressiveTrial.freeSessionLimit) free Progressive sessions. Unlock Pro to keep growing your focus.")
-                .font(.body.weight(.medium))
+        GeometryReader { geo in
+            let stemWidth = TimerScale.stemWidth(in: geo.size)
+            ZStack(alignment: .top) {
+                BrandColors.tomatoRed.ignoresSafeArea()
+
+                PomodoroStemView()
+                    .frame(width: stemWidth)
+                    .offset(y: -stemWidth * 0.32)
+                    .allowsHitTesting(false)
+                    .ignoresSafeArea(edges: .top)
+
+                VStack(spacing: 20) {
+                    Text("Progressive Timer")
+                        .font(.system(size: 38, weight: .heavy))
+                        .minimumScaleFactor(0.7)
+                    Text("You’ve used your \(ProgressiveTrial.freeSessionLimit) free Progressive sessions. Unlock Pro to keep growing your focus.")
+                        .font(.body.weight(.semibold))
+                        .opacity(0.85)
+                    Button { showingPaywall = true } label: { TomatoCapsuleLabel(title: "Upgrade to Pro") }
+                        .buttonStyle(.plain)
+                        .padding(.top, 8)
+                }
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
                 .padding(.horizontal, 32)
-            
-            Button {
-                showingPaywall = true
-            } label: {
-                Text("Upgrade to Pro")
-                    .font(.headline.weight(.bold))
-                    .fontDesign(.rounded)
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(OnboardingStyle.tomatoRed)
-                    .clipShape(Capsule())
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clearOfFold()
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 32)
-            
-            Spacer()
         }
-        .navigationTitle("Progressive")
-        .navigationBarTitleDisplayMode(.inline)
+        .fontDesign(.rounded)
+        .foregroundStyle(.white)
+        .tomatoTitle("Progressive")
         .sheet(isPresented: $showingPaywall) {
             SubscriptionStoreContentView(context: .trialEnded)
         }

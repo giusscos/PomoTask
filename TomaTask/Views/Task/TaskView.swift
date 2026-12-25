@@ -3,6 +3,7 @@
 //  TomaTask
 //
 
+import SwiftData
 import SwiftUI
 import StoreKit
 import TipKit
@@ -26,7 +27,7 @@ struct TaskView: View {
     @Environment(Store.self) private var store
     
     @State var task: TomaTask
-    @State private var engine = SessionTimerEngine()
+    @State private var engine: SessionTimerEngine
     
     @AppStorage(SessionAlertStorage.alarmEnabled) private var alarmEnabled = true
     @AppStorage("preventScreenLock") private var preventScreenLock = true
@@ -36,77 +37,29 @@ struct TaskView: View {
     @Environment(\.requestReview) private var requestReview
     
     private let startTimerTip = StartTimerTip()
+
+    init(task: TomaTask) {
+        _task = State(initialValue: task)
+        _engine = State(initialValue: ClassicSessions.shared.engine(for: task))
+    }
     
     var body: some View {
-        GeometryReader { geo in
-            let isLandscape = verticalSizeClass == .compact
-            let stemWidth = min(geo.size.width, geo.size.height)
-            
-            ZStack(alignment: .top) {
-                BrandColors.phaseColor(isBreak: engine.isBreak)
-                    .ignoresSafeArea()
-                
-                PomodoroStemView()
-                    .frame(width: stemWidth)
-                    .offset(y: -stemWidth * 0.32)
-                    .allowsHitTesting(false)
-                    .ignoresSafeArea(edges: .top)
-                    .zIndex(2)
-                
-                VStack(spacing: 0) {
-                    if isLandscape {
-                        Spacer(minLength: 0)
-                            .frame(maxHeight: 4)
-                    } else {
-                        Spacer(minLength: 0)
-                    }
-                    
-                    dialSection
-                        .padding(.horizontal, 8)
-                    
-                    Spacer(minLength: isLandscape ? 4 : 8)
-                        .frame(maxHeight: isLandscape ? 4 : 20)
-                    
-                    playPauseButton
-                        .popoverTip(startTimerTip, arrowEdge: .bottom)
-                    
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        TimerLayout(color: BrandColors.phaseColor(isBreak: engine.isBreak)) { scale in
+            VStack(spacing: verticalSizeClass == .compact ? 0 : 6) {
+                header(scale: scale)
+                    .padding(.horizontal, 16)
+                dialSection(scale: scale)
             }
+        } controls: { scale in
+            playPauseButton(scale: scale)
+                .popoverTip(startTimerTip, arrowEdge: .top)
+        } footer: { _ in
+            EmptyView()
         }
-        .foregroundStyle(.white)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 2) {
-                    if engine.isComplete {
-                        Text("Done")
-                            .font(.headline.weight(.bold))
-                            .fontDesign(.rounded)
-                    } else {
-                        Text(task.title.isEmpty ? "Pomodoro" : task.title)
-                            .font(.title3.weight(.bold))
-                            .fontDesign(.rounded)
-                            .lineLimit(1)
-
-                        HStack (spacing: 8) {
-                            Text(engine.isBreak ? "Break" : "Focus")
-                            
-                            Text("\(engine.repetition)/\(task.repetition)")
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .fontWidth(.condensed)
-                        .opacity(0.75)
-                        .textCase(.uppercase)
-                        .tracking(1.2)
-                    }
-                }
-                .foregroundStyle(.white)
-            }
-            
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
@@ -148,6 +101,14 @@ struct TaskView: View {
                         .contentTransition(.symbolEffect(.replace))
                         .animation(.default, value: allowTimerDialDrag)
                     }
+
+                    if engine.hasProgress {
+                        Button(role: .destructive) {
+                            engine.stop()
+                        } label: {
+                            Label("Reset Timer", systemImage: "arrow.counterclockwise")
+                        }
+                    }
                 } label: {
                     Image(systemName: "ellipsis")
                         .foregroundStyle(.white.opacity(0.9))
@@ -173,19 +134,7 @@ struct TaskView: View {
             }
         }
         .onDisappear {
-            engine.tearDown()
             UIApplication.shared.isIdleTimerDisabled = false
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            engine.handleResignActive()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            engine.handleBecomeActive()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .focusSessionRemoteToggle)) { _ in
-            guard engine.isRunning else { return }
-            FocusSessionRemote.markHandled()
-            engine.togglePlayPause()
         }
         .onReceive(NotificationCenter.default.publisher(for: .tomaTaskDeepLink)) { notification in
             guard let path = notification.userInfo?["path"] as? String else { return }
@@ -201,28 +150,52 @@ struct TaskView: View {
         .statusBarHidden(false)
     }
     
+    /// Sits above the time, clear of the stem.
+    private func header(scale: CGFloat) -> some View {
+        VStack(spacing: 2) {
+            if engine.isComplete {
+                Text("Done")
+                    .font(.system(size: 22 * scale, weight: .bold, design: .rounded))
+            } else {
+                Text(task.title.isEmpty ? "Pomodoro" : task.title)
+                    .font(.system(size: 22 * scale, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+
+                HStack(spacing: 6) {
+                    Text(engine.isBreak ? "Break" : "Focus")
+                    Text("\(engine.repetition)/\(task.repetition)")
+                        .monospacedDigit()
+                }
+                .font(.system(size: 17 * scale, weight: .semibold, design: .rounded))
+                .opacity(0.85)
+            }
+        }
+        .fontDesign(.rounded)
+    }
+
     // MARK: - Dial
     
-    private var dialSection: some View {
+    private func dialSection(scale: CGFloat) -> some View {
         PomodoroDialPicker(
             formattedTime: engine.formattedTime,
             remainingMinutes: engine.remainingMinutes,
             maxMinutes: engine.phaseDurationMinutes,
             isInteractive: allowTimerDialDrag && !engine.isRunning,
-            onWind: { engine.windDial(toMinutes: $0) }
+            onWind: { engine.windDial(toMinutes: $0) },
+            scale: scale
         )
     }
     
     // MARK: - Play / Pause
     
-    private var playPauseButton: some View {
+    private func playPauseButton(scale: CGFloat) -> some View {
         Button {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             engine.togglePlayPause()
             startTimerTip.invalidate(reason: .actionPerformed)
         } label: {
             Image(systemName: engine.isRunning ? "pause.circle.fill" : "play.circle.fill")
-                .font(.system(size: verticalSizeClass == .compact ? 48 : 64))
+                .font(.system(size: verticalSizeClass == .compact ? 48 : 64 * scale))
                 .foregroundStyle(.white.opacity(0.9))
                 .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
                 .contentTransition(.symbolEffect(.replace))

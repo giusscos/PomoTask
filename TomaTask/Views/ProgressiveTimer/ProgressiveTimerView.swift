@@ -7,6 +7,7 @@
 
 import SwiftUI
 import StoreKit
+import SwiftData
 import TipKit
 import UserNotifications
 
@@ -56,6 +57,10 @@ struct ProgressiveTimerView: View {
     // Accrue focus seconds locally; flush to SwiftData on session boundaries
     @State private var pendingFocusSeconds: TimeInterval = 0
     @State private var sessionStats: Statistics?
+    @State private var didSetUp = false
+    @State private var startReason: FocusPlanner.StartReason = .firstTime
+    /// The block just finished, saved once the check-in says how it felt.
+    @State private var finishedBlock: FocusSession?
 
     // Wall-clock anchor — recomputed each tick so Timer drift is impossible.
     @State private var startAnchor: Date?
@@ -76,13 +81,14 @@ struct ProgressiveTimerView: View {
     /// Manual dial wind can exceed the progressive auto-cap (25′), matching EditTask’s focus range.
     private var dialWindMaxMinutes: Int { 120 }
     
-    private var toolbarSubtitle: String {
+    private var statusLine: String {
         if awaitingPlayAfterBreak {
             return String(localized: "Break over · ready when you are")
         }
         if isBreakTime {
             return String(localized: "Break")
         }
+        if !isRunning, time == selectedTime, let hint = startHint { return hint }
         let next = ProgressiveDuration.increased(lastFocusDuration)
         if next > lastFocusDuration {
             return String(localized: "Focus · building to \(ProgressiveDuration.minutesLabel(next))")
@@ -90,70 +96,41 @@ struct ProgressiveTimerView: View {
         return String(localized: "Focus · \(ProgressiveDuration.minutesLabel(lastFocusDuration))")
     }
     
-    var body: some View {
-        GeometryReader { geo in
-            let isLandscape = verticalSizeClass == .compact
-            let stemWidth = min(geo.size.width, geo.size.height)
-            
-            ZStack(alignment: .top) {
-                BrandColors.phaseColor(isBreak: isBreakTime)
-                    .ignoresSafeArea()
-                
-                PomodoroStemView()
-                    .frame(width: stemWidth)
-                    .offset(y: -stemWidth * 0.32)
-                    .allowsHitTesting(false)
-                    .ignoresSafeArea(edges: .top)
-                    .zIndex(2)
-                
-                VStack(spacing: 0) {
-                    if isLandscape {
-                        Spacer(minLength: 0)
-                            .frame(maxHeight: 4)
-                    } else {
-                        Spacer(minLength: 0)
-                    }
-                    
-                    dialSection
-                        .padding(.horizontal, 8)
-                    
-                    Spacer(minLength: isLandscape ? 4 : 8)
-                        .frame(maxHeight: isLandscape ? 4 : 20)
-                    
-                    playPauseButton
-                        .popoverTip(startTimerTip, arrowEdge: .bottom)
-                    
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+    /// Why the dial starts where it does.
+    private var startHint: String? {
+        switch startReason {
+        case .firstTime: nil
+        case .pickedUp: String(localized: "Picking up where you left off")
+        case .easedBack: String(localized: "Welcome back · easing you in")
+        case .dayPart(.morning): String(localized: "Your usual morning length")
+        case .dayPart(.afternoon): String(localized: "Your usual afternoon length")
+        case .dayPart(.evening): String(localized: "Your usual evening length")
+        case .dayPart(.night): String(localized: "Your usual night length")
         }
-        .foregroundStyle(.white)
-        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    var body: some View {
+        TimerLayout(color: BrandColors.phaseColor(isBreak: isBreakTime)) { scale in
+            VStack(spacing: verticalSizeClass == .compact ? 0 : 6) {
+                Text(statusLine)
+                    .font(.system(size: 17 * scale, weight: .semibold, design: .rounded))
+                    .opacity(0.85)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 16)
+                dialSection(scale: scale)
+            }
+        } controls: { scale in
+            playPauseButton(scale: scale)
+                .popoverTip(startTimerTip, arrowEdge: .top)
+        } footer: { scale in
+            TodayTrack(nextSeconds: isBreakTime ? lastFocusDuration : selectedTime)
+                .scaleEffect(scale, anchor: .bottom)
+                .padding(.bottom, 28 * scale)
+        }
+        .tomatoTitle("Progressive")
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Progressive")
-                        .font(.title3.weight(.bold))
-                        .fontDesign(.rounded)
-                        .lineLimit(1)
-                    
-                    Text(toolbarSubtitle)
-                        .font(.subheadline.weight(.semibold))
-                        .fontWidth(.condensed)
-                        .opacity(0.75)
-                        .textCase(.uppercase)
-                        .tracking(1.2)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                .foregroundStyle(.white)
-                .fixedSize()
-            }
-            .hidingSharedBackground()
-            
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if isRunning && !isBreakTime {
                     struggleButton
@@ -220,7 +197,7 @@ struct ProgressiveTimerView: View {
                 onABitMuch: { handleABitMuch() },
                 onNeedBreak: { handleNeedBreak() }
             )
-            .presentationDetents([.medium])
+            .presentationDetents([.height(376), .large])
         }
         .sheet(isPresented: $showingStruggleSheet) {
             StruggleSheet(
@@ -228,18 +205,26 @@ struct ProgressiveTimerView: View {
                 onShorten: { handleStruggleShorten() },
                 onBreakNow: { handleStruggleBreakNow() }
             )
-            .presentationDetents([.medium])
+            .presentationDetents([.height(376), .large])
         }
         .onAppear {
-            time = ProgressiveDuration.defaultTimeStart
-            selectedTime = ProgressiveDuration.defaultTimeStart
-            lastFocusDuration = ProgressiveDuration.defaultTimeStart
             UIApplication.shared.isIdleTimerDisabled = preventScreenLock
-            adoptSharedSessionIfNeeded()
+            // Switching tabs also lands here: a session in progress must survive it.
+            if !didSetUp {
+                didSetUp = true
+                applyRecommendedStart()
+                adoptSharedSessionIfNeeded()
+                #if DEBUG
+                // After the first layout, or the frozen clock catches views mid-animation.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { applyScreenshotState() }
+                #endif
+            }
             consumeWidgetPendingPlayIfNeeded()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .focusSessionDidStart)) { note in
+            if note.object as? String != FocusSession.progressiveMode { yieldToOtherSession() }
+        }
         .onDisappear {
-            resetTimer()
             UIApplication.shared.isIdleTimerDisabled = false
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
@@ -281,19 +266,20 @@ struct ProgressiveTimerView: View {
     
     // MARK: - Dial
     
-    private var dialSection: some View {
+    private func dialSection(scale: CGFloat) -> some View {
         PomodoroDialPicker(
             formattedTime: formattedTime(),
             remainingMinutes: remainingMinutes,
             maxMinutes: dialWindMaxMinutes,
             isInteractive: allowTimerDialDrag && !isRunning && !showingFocusFeedback && !showingStruggleSheet,
-            onWind: { windDial(toMinutes: $0) }
+            onWind: { windDial(toMinutes: $0) },
+            scale: scale
         )
     }
     
     // MARK: - Play / Pause
     
-    private var playPauseButton: some View {
+    private func playPauseButton(scale: CGFloat) -> some View {
         Button {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             awaitingPlayAfterBreak = false
@@ -306,12 +292,13 @@ struct ProgressiveTimerView: View {
             startTimerTip.invalidate(reason: .actionPerformed)
         } label: {
             Image(systemName: isRunning ? "pause.circle.fill" : "play.circle.fill")
-                .font(.system(size: verticalSizeClass == .compact ? 48 : 64))
+                .font(.system(size: verticalSizeClass == .compact ? 48 : 64 * scale))
                 .foregroundStyle(.white.opacity(0.9))
                 .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(.plain)
+        .geometryGroup()
         .accessibilityLabel(isRunning ? "Pause" : "Start")
     }
 
@@ -350,6 +337,7 @@ struct ProgressiveTimerView: View {
 
     private func adoptSharedSessionIfNeeded() {
         let snapshot = SharedTimerStore.load()
+        guard !snapshot.isActive || ["Progressive", "Break"].contains(snapshot.title) else { return }
         guard snapshot.isActive else {
             SharedTimerSync.publishIdle(phaseDuration: selectedTime)
             return
@@ -449,6 +437,7 @@ struct ProgressiveTimerView: View {
     
     private func handleFlow() {
         let next = ProgressiveDuration.increased(lastFocusDuration)
+        saveFinishedBlock(feeling: .flow)
         lastFocusDuration = next
         selectedTime = next
         isBreakTime = false
@@ -459,6 +448,7 @@ struct ProgressiveTimerView: View {
     
     private func handleABitMuch() {
         let next = ProgressiveDuration.decreased(lastFocusDuration)
+        saveFinishedBlock(feeling: .tooMuch)
         lastFocusDuration = next
         selectedTime = next
         isBreakTime = false
@@ -467,6 +457,7 @@ struct ProgressiveTimerView: View {
     }
     
     private func handleNeedBreak() {
+        saveFinishedBlock(feeling: .needBreak)
         let breakSeconds = ProgressiveDuration.breakDuration(forFocusSeconds: lastFocusDuration)
         selectedTime = breakSeconds
         isBreakTime = true
@@ -475,6 +466,9 @@ struct ProgressiveTimerView: View {
     }
     
     private func applyPostFeedbackState() {
+        // Swiped away without an answer: keep the block, unrated.
+        saveFinishedBlock(feeling: nil)
+        startReason = .firstTime
         time = selectedTime
         let shouldAutoStart = nextAction == .autoStart
         nextAction = .none
@@ -534,7 +528,7 @@ struct ProgressiveTimerView: View {
     // MARK: - Stats
     
     private func ensureSessionStats() -> Statistics {
-        if let sessionStats {
+        if let sessionStats, Calendar.current.isDateInToday(sessionStats.date) {
             return sessionStats
         }
         let stats = Statistics.getDailyStats(from: Date(), context: modelContext)
@@ -554,6 +548,7 @@ struct ProgressiveTimerView: View {
     // MARK: - Timer
     
     func startTimer(fromAdoption: Bool = false) {
+        NotificationCenter.default.post(name: .focusSessionDidStart, object: FocusSession.progressiveMode)
         if !fromAdoption {
             let stats = ensureSessionStats()
             stats.timersStarted += 1
@@ -561,8 +556,9 @@ struct ProgressiveTimerView: View {
         }
         
         LiveActivityManager.start(
-            taskTitle: isBreakTime ? "Break" : "Progressive Timer",
+            taskTitle: "",
             timeRemaining: time,
+            phaseDuration: max(selectedTime, time),
             isBreak: isBreakTime
         )
         SharedTimerSync.publishRunning(
@@ -597,7 +593,7 @@ struct ProgressiveTimerView: View {
             let newTime = max(0, timeAtAnchor - elapsed)
 
             if !isBreakTime {
-                let newSecondsElapsed = Int(elapsed)
+                let newSecondsElapsed = Int(min(elapsed, timeAtAnchor))
                 let delta = newSecondsElapsed - timerSecondsElapsed
                 if delta > 0 {
                     pendingFocusSeconds += TimeInterval(delta)
@@ -609,17 +605,7 @@ struct ProgressiveTimerView: View {
                 time = newTime
             } else {
                 time = 0
-                pauseTimer()
-                Task { @MainActor in
-                    SessionCompletionAlert.handleSessionFinished(isBreak: isBreakTime)
-                }
-
-                flushFocusStats()
-                let stats = ensureSessionStats()
-                stats.timersCompleted += 1
-                try? modelContext.save()
-
-                handlePhaseCompletion()
+                handleTimerCompletion()
             }
         }
         // .common mode keeps ticking while the user interacts with the UI.
@@ -671,18 +657,71 @@ struct ProgressiveTimerView: View {
         isRunning = false
         timer?.invalidate()
         LiveActivityManager.endAll()
-        SharedTimerSync.publishIdle(phaseDuration: ProgressiveDuration.defaultTimeStart)
         
         isBreakTime = false
         awaitingPlayAfterBreak = false
         showingFocusFeedback = false
         showingStruggleSheet = false
         nextAction = .none
-        time = ProgressiveDuration.defaultTimeStart
-        selectedTime = ProgressiveDuration.defaultTimeStart
-        lastFocusDuration = ProgressiveDuration.defaultTimeStart
+        countsAsFreeSession = false
         sessionStats = nil
+        applyRecommendedStart()
+        SharedTimerSync.publishIdle(phaseDuration: selectedTime)
     }
+
+    // MARK: - Personal start
+
+    /// Winds the dial to the length this person's history suggests.
+    private func applyRecommendedStart() {
+        let start = FocusPlanner.nextStart(from: FocusSession.recentBlocks(in: modelContext))
+        time = start.seconds
+        selectedTime = start.seconds
+        lastFocusDuration = start.seconds
+        startReason = start.reason
+    }
+
+    private func saveFinishedBlock(feeling: FocusFeeling?) {
+        guard let finishedBlock else { return }
+        finishedBlock.feeling = feeling?.rawValue ?? ""
+        modelContext.insert(finishedBlock)
+        try? modelContext.save()
+        self.finishedBlock = nil
+    }
+
+    /// A Classic timer started: stop ticking and leave the Live Activity and alarm to it.
+    private func yieldToOtherSession() {
+        guard isRunning || time != selectedTime else { return }
+        startAnchor = nil
+        flushFocusStats()
+        isRunning = false
+        timer?.invalidate()
+        timer = nil
+        SessionAlarmScheduler.cancel()
+    }
+
+    #if DEBUG
+    /// `-screenshotRemaining 754 -screenshotPhase 1080 [-screenshotCheckIn]` freezes the dial for captures.
+    private func applyScreenshotState() {
+        let defaults = UserDefaults.standard
+        let remaining = defaults.double(forKey: "screenshotRemaining")
+        guard remaining > 0 else { return }
+        timer?.invalidate()
+        startAnchor = nil
+        isBreakTime = false
+        selectedTime = defaults.double(forKey: "screenshotPhase")
+        lastFocusDuration = selectedTime
+        time = remaining
+        isRunning = true
+        if ProcessInfo.processInfo.arguments.contains("-screenshotCheckIn") {
+            isRunning = false
+            showingFocusFeedback = true
+        }
+        if ProcessInfo.processInfo.arguments.contains("-screenshotStruggle") {
+            isRunning = false
+            showingStruggleSheet = true
+        }
+    }
+    #endif
     
     /// Winding the dial: sets remaining time. Dragging past the current phase (or the 25′ auto-cap) extends it.
     private func windDial(toMinutes minutes: Int) {
@@ -699,6 +738,7 @@ struct ProgressiveTimerView: View {
         }
         
         awaitingPlayAfterBreak = false
+        startReason = .firstTime
         time = newTime
         SessionAlarmScheduler.cancel()
         LiveActivityManager.endAll()
@@ -765,11 +805,15 @@ struct ProgressiveTimerView: View {
         }
     }
     
+    /// Every phase that reaches zero ends here, in the foreground or after returning to the app.
     private func handleTimerCompletion() {
+        // Read now: `handlePhaseCompletion` flips `isBreakTime` before the task runs.
+        let finishedBreak = isBreakTime
         Task { @MainActor in
-            SessionCompletionAlert.handleSessionFinished(isBreak: isBreakTime)
+            SessionCompletionAlert.handleSessionFinished(isBreak: finishedBreak)
         }
 
+        startAnchor = nil
         flushFocusStats()
         let stats = ensureSessionStats()
         stats.timersCompleted += 1
@@ -778,9 +822,15 @@ struct ProgressiveTimerView: View {
         if !isBreakTime {
             ReviewPrompt.recordCompletedFocusBlock()
             countsAsFreeSession = store.purchasedSubscriptions.isEmpty
+            finishedBlock = FocusSession(
+                startedAt: Date().addingTimeInterval(-selectedTime),
+                focusSeconds: selectedTime,
+                mode: FocusSession.progressiveMode
+            )
         }
 
         LiveActivityManager.endAll()
+        SharedTimerSync.publishIdle(phaseDuration: selectedTime)
         isRunning = false
         timer?.invalidate()
         handlePhaseCompletion()
@@ -812,61 +862,30 @@ struct FocusFeedbackSheet: View {
     private var breakNext: Double { ProgressiveDuration.breakDuration(forFocusSeconds: currentFocusSeconds) }
     
     var body: some View {
-        VStack(spacing: 24) {
-            Text("How focused did you feel?")
-                .font(.title2.weight(.semibold))
-                .fontDesign(.rounded)
-                .multilineTextAlignment(.center)
-            
-            VStack(spacing: 12) {
-                feedbackButton(
-                    title: "In the flow",
-                    subtitle: String(localized: "\(ProgressiveDuration.minutesLabel(currentFocusSeconds)) → \(ProgressiveDuration.minutesLabel(flowNext)) · starts next"),
-                    background: Color.accentColor,
-                    action: onFlow
-                )
-                
-                feedbackButton(
-                    title: "A bit much",
-                    subtitle: String(localized: "\(ProgressiveDuration.minutesLabel(currentFocusSeconds)) → \(ProgressiveDuration.minutesLabel(shorterNext)) · tap play when ready"),
-                    background: Color.gray,
-                    action: onABitMuch
-                )
-                
-                feedbackButton(
-                    title: "Need a break",
-                    subtitle: String(localized: "\(ProgressiveDuration.minutesLabel(breakNext)) break · starts next"),
-                    background: Color.red,
-                    action: onNeedBreak
-                )
-            }
-            .frame(maxWidth: 500)
+        ChoiceSheet(title: "How focused did you feel?") {
+            ChoiceButton(
+                title: "In the flow",
+                subtitle: "\(ProgressiveDuration.minutesLabel(currentFocusSeconds)) → \(ProgressiveDuration.minutesLabel(flowNext)) · starts next",
+                icon: "flame.fill",
+                tint: BrandColors.tomatoRed,
+                isPrimary: true,
+                action: onFlow
+            )
+            ChoiceButton(
+                title: "A bit much",
+                subtitle: "\(ProgressiveDuration.minutesLabel(currentFocusSeconds)) → \(ProgressiveDuration.minutesLabel(shorterNext)) · tap play when ready",
+                icon: "tortoise.fill",
+                tint: .orange,
+                action: onABitMuch
+            )
+            ChoiceButton(
+                title: "Need a break",
+                subtitle: "\(ProgressiveDuration.minutesLabel(breakNext)) break · starts next",
+                icon: "cup.and.saucer.fill",
+                tint: .green,
+                action: onNeedBreak
+            )
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .padding()
-    }
-    
-    private func feedbackButton(
-        title: String,
-        subtitle: String,
-        background: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Text(title)
-                    .font(.headline.weight(.bold))
-                Text(subtitle)
-                    .font(.caption.weight(.medium))
-                    .opacity(0.9)
-            }
-            .padding()
-            .frame(maxWidth: .infinity)
-            .background(background)
-            .foregroundStyle(.white)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -878,63 +897,102 @@ struct StruggleSheet: View {
     let onBreakNow: () -> Void
     
     var body: some View {
-        VStack(spacing: 24) {
-            Text("Take a breath")
-                .font(.title2.weight(.semibold))
-                .fontDesign(.rounded)
-            
-            Text("You're paused. What would help?")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            
-            VStack(spacing: 12) {
-                struggleButton(
-                    title: "Keep going",
-                    subtitle: "Resume this focus block",
-                    background: Color.accentColor,
-                    action: onKeepGoing
-                )
-                
-                struggleButton(
-                    title: "Shorten remaining",
-                    subtitle: "Cut about a third, then resume",
-                    background: Color.gray,
-                    action: onShorten
-                )
-                
-                struggleButton(
-                    title: "Break now",
-                    subtitle: "Start a short break",
-                    background: Color.red,
-                    action: onBreakNow
-                )
-            }
-            .frame(maxWidth: 500)
+        ChoiceSheet(title: "Take a breath", message: "You're paused. What would help?") {
+            ChoiceButton(
+                title: "Keep going",
+                subtitle: "Resume this focus block",
+                icon: "play.fill",
+                tint: BrandColors.tomatoRed,
+                isPrimary: true,
+                action: onKeepGoing
+            )
+            ChoiceButton(
+                title: "Shorten remaining",
+                subtitle: "Cut about a third, then resume",
+                icon: "scissors",
+                tint: .orange,
+                action: onShorten
+            )
+            ChoiceButton(
+                title: "Break now",
+                subtitle: "Start a short break",
+                icon: "cup.and.saucer.fill",
+                tint: .green,
+                action: onBreakNow
+            )
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .padding()
     }
-    
-    private func struggleButton(
-        title: String,
-        subtitle: String,
-        background: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Text(title)
-                    .font(.headline.weight(.bold))
-                Text(subtitle)
-                    .font(.caption.weight(.medium))
-                    .opacity(0.9)
+}
+
+// MARK: - Choices
+
+/// A question with a few big answers, shown over the timer.
+private struct ChoiceSheet<Choices: View>: View {
+    let title: LocalizedStringKey
+    var message: LocalizedStringKey?
+    @ViewBuilder let choices: Choices
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                VStack(spacing: 4) {
+                    Text(title)
+                        .font(.title2.weight(.bold))
+                    if let message {
+                        Text(message)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .padding(.bottom, 10)
+
+                choices
             }
-            .padding()
+            .fontDesign(.rounded)
+            .frame(maxWidth: 500)
             .frame(maxWidth: .infinity)
-            .background(background)
-            .foregroundStyle(.white)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.horizontal, 20)
+            .padding(.top, 34)
+            .padding(.bottom, 20)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Color(.systemBackground))
+    }
+}
+
+private struct ChoiceButton: View {
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
+    let icon: String
+    let tint: Color
+    var isPrimary = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(isPrimary ? tint : .white)
+                    .frame(width: 46, height: 46)
+                    .background(isPrimary ? .white : tint, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline.weight(.bold))
+                    Text(subtitle)
+                        .font(.subheadline.weight(.medium))
+                        .opacity(isPrimary ? 0.9 : 0.65)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .foregroundStyle(isPrimary ? .white : .primary)
+            .background(isPrimary ? tint : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -956,4 +1014,9 @@ struct StruggleSheet: View {
     }
     .environment(Store())
     .task { try? Tips.configure([.displayFrequency(.immediate)]) }
+}
+
+extension Notification.Name {
+    /// Posted when a focus session starts ticking; `object` is the `FocusSession` mode. Only one runs at a time.
+    static let focusSessionDidStart = Notification.Name("focusSessionDidStart")
 }

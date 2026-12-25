@@ -10,9 +10,7 @@ struct OnboardingWelcomeView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 24)
             
-            Image(systemName: "dial.medium.fill")
-                .font(.system(size: 72, weight: .semibold))
-                .symbolRenderingMode(.hierarchical)
+            OnboardingDialLoop()
                 .onboardingPop(delay: 0.05)
             
             Text(verbatim: "PomoTask")

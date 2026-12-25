@@ -30,7 +30,7 @@ class TomaTask  {
             case .work: "💼"
             case .study: "🧠"
             case .home: "🏠"
-            case .wealth: "🫀"
+            case .wealth: "💰"
             }
         }
         

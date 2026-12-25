@@ -1,0 +1,5 @@
+html/
+snap
+jobs-*.txt
+obj/*.png
+__pycache__/

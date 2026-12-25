@@ -27,7 +27,6 @@
     },
     "NSAlarmKitUsageDescription" : {
       "comment" : "Privacy - AlarmKit Usage Description",
-      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {

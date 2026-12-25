@@ -15,6 +15,7 @@ enum ScreenshotDataSeeder {
     static func seed(into context: ModelContext) throws {
         seedTasks(into: context)
         seedStatistics(into: context)
+        seedSessions(into: context)
         try context.save()
         SharedStatsSync.publish(using: context)
     }
@@ -31,7 +32,7 @@ enum ScreenshotDataSeeder {
             ("Language practice", 20, 5, 4, .study),
             ("Reading", 30, 5, 2, .study),
             ("Meal prep", 15, 5, 2, .home),
-            ("Workout plan", 25, 5, 3, .wealth),
+            ("Monthly budget", 25, 5, 3, .wealth),
         ]
 
         for (title, focus, pause, reps, category) in samples {
@@ -77,6 +78,23 @@ enum ScreenshotDataSeeder {
             }
             if minutes > 0 {
                 insertDay(day, focusMinutes: minutes, into: context)
+            }
+        }
+    }
+
+    private static func seedSessions(into context: ModelContext) {
+        try? context.delete(model: FocusSession.self)
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        // Today: three growing blocks, whatever the time of the capture.
+        for (hoursAgo, minutes) in [(3.0, 12), (2.0, 15), (1.0, 18)] {
+            context.insert(FocusSession(startedAt: Date().addingTimeInterval(-hoursAgo * 3600), focusSeconds: Double(minutes * 60), mode: FocusSession.progressiveMode, feeling: .flow))
+        }
+        for daysBack in 1..<14 {
+            for (hour, minutes, feeling) in [(8, 18, FocusFeeling.flow), (9, 21, .flow), (15, 15, daysBack % 2 == 0 ? .needBreak : .flow)] {
+                guard let day = calendar.date(byAdding: .day, value: -daysBack, to: today),
+                      let start = calendar.date(bySettingHour: hour, minute: 10, second: 0, of: day), start < .now else { continue }
+                context.insert(FocusSession(startedAt: start, focusSeconds: Double(minutes * 60), mode: FocusSession.progressiveMode, feeling: feeling))
             }
         }
     }

@@ -103,7 +103,8 @@ private struct WidgetCountdownText: View {
             if snapshot.isActive, snapshot.isRunning {
                 Text(timerInterval: Date.now...snapshot.endDate, countsDown: true)
             } else {
-                Text(SharedTimerStore.formatted(snapshot.displayedRemaining))
+                // Unpadded, like the running countdown above.
+                Text(Duration.seconds(snapshot.displayedRemaining), format: .time(pattern: .minuteSecond))
             }
         }
         .font(.system(size: fontSize, weight: .heavy, design: .rounded).monospacedDigit())

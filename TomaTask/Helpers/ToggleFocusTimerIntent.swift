@@ -4,10 +4,12 @@
 //
 
 import AppIntents
+import ActivityKit
 import Foundation
 
-/// Play / pause the focus session from a Home Screen widget without opening the app.
-struct ToggleFocusTimerIntent: AppIntent {
+/// Play / pause from a widget or Live Activity without opening the app.
+/// A `LiveActivityIntent` runs in the app's process, the only place that can pause the alarm and the session.
+struct ToggleFocusTimerIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Play or Pause Focus Timer"
     static var description = IntentDescription("Starts, pauses, or resumes the Progressive focus timer.")
     static var openAppWhenRun: Bool = false

@@ -13,6 +13,7 @@ struct OnboardingCheckInView: View {
             Image(systemName: "bubble.left.and.text.bubble.right.fill")
                 .font(.system(size: 56, weight: .semibold))
                 .symbolRenderingMode(.hierarchical)
+                .onboardingLoop(.bounce.byLayer, rest: 1.6)
                 .onboardingPop(delay: 0.05)
             
             Text("How focused did you feel?")
@@ -67,7 +68,7 @@ struct OnboardingCheckInView: View {
         .onboardingChrome()
     }
     
-    private func checkInRow(title: String, subtitle: String, delay: Double) -> some View {
+    private func checkInRow(title: LocalizedStringKey, subtitle: LocalizedStringKey, delay: Double) -> some View {
         VStack(spacing: 4) {
             Text(title)
                 .font(.headline.weight(.bold))

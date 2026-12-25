@@ -7,6 +7,35 @@ import SwiftUI
 import SwiftData
 import UIKit
 
+/// Keeps the Classic session alive while the person looks at other screens, one at a time.
+@Observable
+@MainActor
+final class ClassicSessions {
+    static let shared = ClassicSessions()
+
+    private(set) var taskID: PersistentIdentifier?
+    private(set) var engine: SessionTimerEngine?
+
+    func engine(for task: TomaTask) -> SessionTimerEngine {
+        if let engine, engine.hasProgress, taskID == task.persistentModelID { return engine }
+        return SessionTimerEngine()
+    }
+
+    /// Called when `engine` starts: whatever ran before it ends.
+    fileprivate func claim(_ engine: SessionTimerEngine, taskID: PersistentIdentifier?) {
+        if let current = self.engine, current !== engine { current.tearDown() }
+        self.engine = engine
+        self.taskID = taskID
+    }
+
+    func endSession(for id: PersistentIdentifier) {
+        guard taskID == id else { return }
+        engine?.tearDown()
+        engine = nil
+        taskID = nil
+    }
+}
+
 @Observable
 @MainActor
 final class SessionTimerEngine {
@@ -40,6 +69,17 @@ final class SessionTimerEngine {
     private var useSolidFill = true
     
     private weak var modelContext: ModelContext?
+    private var taskID: PersistentIdentifier?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+
+    /// Started and not finished, so it is worth keeping when the screen goes away.
+    var hasProgress: Bool {
+        !isComplete && (isRunning || isBreak || repetition > 0 || time < maxDuration)
+    }
+
+    deinit {
+        observers.forEach(NotificationCenter.default.removeObserver)
+    }
     
     var formattedTime: String {
         // ceil keeps "25:00" visible for the full first second rather than flooring immediately.
@@ -63,6 +103,7 @@ final class SessionTimerEngine {
         useSolidFill: Bool
     ) {
         self.modelContext = modelContext
+        self.taskID = task.persistentModelID
         self.taskTitle = task.title
         self.maxDuration = Double(task.maxDuration * 60)
         self.pauseDuration = Double(task.pauseDuration * 60)
@@ -101,14 +142,19 @@ final class SessionTimerEngine {
         }
         
         guard let modelContext else { return }
+
+        observeAppIfNeeded()
+        ClassicSessions.shared.claim(self, taskID: taskID)
+        NotificationCenter.default.post(name: .focusSessionDidStart, object: FocusSession.classicMode)
         
         let stats = ensureSessionStats(modelContext)
         stats.timersStarted += 1
         try? modelContext.save()
         
         LiveActivityManager.start(
-            taskTitle: displayTitle,
+            taskTitle: taskTitle,
             timeRemaining: time,
+            phaseDuration: phaseTotal,
             isBreak: isBreak
         )
         SharedTimerSync.publishRunning(
@@ -129,7 +175,8 @@ final class SessionTimerEngine {
                 await SessionAlarmScheduler.schedule(
                     duration: time,
                     isBreak: isBreak,
-                    title: alarmTitle
+                    title: alarmTitle,
+                    taskTitle: taskTitle.isEmpty ? nil : taskTitle
                 )
             }
         }
@@ -217,6 +264,48 @@ final class SessionTimerEngine {
     }
     
     // MARK: - Lifecycle
+
+    /// The engine listens itself, because its screen may be gone while the session runs.
+    private func observeAppIfNeeded() {
+        guard observers.isEmpty else { return }
+        observe(UIApplication.willResignActiveNotification) { $0.handleResignActive() }
+        observe(UIApplication.didBecomeActiveNotification) { $0.handleBecomeActive() }
+        observe(.focusSessionRemoteToggle) { $0.handleRemoteToggle() }
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .focusSessionDidStart, object: nil, queue: nil
+        ) { [weak self] note in
+            let isOther = note.object as? String != FocusSession.classicMode
+            MainActor.assumeIsolated {
+                if isOther { self?.yieldToOtherSession() }
+            }
+        })
+    }
+
+    private func observe(_ name: Notification.Name, _ action: @escaping @MainActor (SessionTimerEngine) -> Void) {
+        observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if let self { action(self) }
+            }
+        })
+    }
+
+    private func handleRemoteToggle() {
+        let snapshot = SharedTimerStore.load()
+        guard isRunning || (hasProgress && snapshot.isActive && snapshot.title == displayTitle) else { return }
+        FocusSessionRemote.markHandled()
+        togglePlayPause()
+    }
+
+    /// Progressive started: stop ticking and leave the Live Activity and alarm to it.
+    private func yieldToOtherSession() {
+        guard hasProgress else { return }
+        startAnchor = nil
+        flushFocusStats()
+        isRunning = false
+        timer?.invalidate()
+        timer = nil
+        SessionAlarmScheduler.cancel()
+    }
     
     func handleResignActive() {
         guard isRunning else { return }
@@ -267,7 +356,7 @@ final class SessionTimerEngine {
 
         // Count whole-second crossings rather than trusting timer fire rate.
         if !isBreak {
-            let newSecondsElapsed = Int(elapsed)
+            let newSecondsElapsed = Int(min(elapsed, timeAtAnchor))
             let delta = newSecondsElapsed - timerSecondsElapsed
             if delta > 0 {
                 pendingFocusSeconds += TimeInterval(delta)
@@ -285,6 +374,15 @@ final class SessionTimerEngine {
     
     private func completePhase() {
         let finishedBreak = isBreak
+        if !finishedBreak, let modelContext {
+            modelContext.insert(FocusSession(
+                startedAt: Date().addingTimeInterval(-maxDuration),
+                focusSeconds: maxDuration,
+                mode: FocusSession.classicMode,
+                title: taskTitle
+            ))
+            try? modelContext.save()
+        }
         isBreak.toggle()
         
         if isBreak {
@@ -371,7 +469,7 @@ final class SessionTimerEngine {
     }
     
     private func ensureSessionStats(_ context: ModelContext) -> Statistics {
-        if let sessionStats { return sessionStats }
+        if let sessionStats, Calendar.current.isDateInToday(sessionStats.date) { return sessionStats }
         let stats = Statistics.getDailyStats(from: Date(), context: context)
         sessionStats = stats
         return stats

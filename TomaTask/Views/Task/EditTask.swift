@@ -5,6 +5,7 @@
 //  Created by Giuseppe Cosenza on 27/09/24.
 //
 
+import SwiftData
 import SwiftUI
 
 struct EditTask: View {

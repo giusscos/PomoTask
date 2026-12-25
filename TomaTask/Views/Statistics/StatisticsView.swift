@@ -1,13 +1,16 @@
 import SwiftData
 import SwiftUI
-import Charts
 
 struct StatisticsView: View {
     @Environment(Store.self) private var store
     @Query private var statistics: [Statistics]
+    @Query(sort: \FocusSession.startedAt) private var sessions: [FocusSession]
 
     @State private var displayedMonth = Date()
-    @State private var selectedDay: Date?
+    /// Day picked on the week bars; the headline reads it out.
+    @State private var weekDay: Date?
+    /// Day picked on the calendar; the calendar's own readout shows it.
+    @State private var calendarDay: Date?
     @State private var showingPaywall = false
 
     private let calendar = Calendar.current
@@ -16,263 +19,167 @@ struct StatisticsView: View {
         Store.bypassPaywall || !store.purchasedSubscriptions.isEmpty
     }
 
-    private var focusByDay: [Date: TimeInterval] {
-        StatisticsAggregator.dailyFocusMap(from: statistics)
-    }
-
-    private var dayTotals: [Date: StatisticsAggregator.DayTotal] {
-        StatisticsAggregator.dailyTotals(from: statistics)
-    }
-
-    private var weekFocusSeconds: TimeInterval {
-        let startOfWeek = calendar.date(from: calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: Date()))!
-        return focusByDay
-            .filter { $0.key >= startOfWeek }
-            .reduce(0) { $0 + $1.value }
-    }
-
-    private var monthFocusSeconds: TimeInterval {
-        guard let monthStart = calendar.dateInterval(of: .month, for: displayedMonth)?.start,
-              let monthEnd = calendar.dateInterval(of: .month, for: displayedMonth)?.end
-        else { return 0 }
-        return focusByDay
-            .filter { $0.key >= monthStart && $0.key < monthEnd }
-            .reduce(0) { $0 + $1.value }
-    }
-
-    private var currentStreak: Int {
-        StatisticsAggregator.currentStreak(focusByDay: focusByDay)
-    }
-
-    private var longestStreak: Int {
-        StatisticsAggregator.longestStreak(focusByDay: focusByDay)
-    }
-
-    private var activeDaysInDisplayedMonth: Int {
-        guard let monthStart = calendar.dateInterval(of: .month, for: displayedMonth)?.start,
-              let monthEnd = calendar.dateInterval(of: .month, for: displayedMonth)?.end
-        else { return 0 }
-        return focusByDay.filter { $0.key >= monthStart && $0.key < monthEnd && $0.value > 0 }.count
-    }
-
-    private var bestDayInDisplayedMonth: (date: Date, seconds: TimeInterval)? {
-        guard let monthStart = calendar.dateInterval(of: .month, for: displayedMonth)?.start,
-              let monthEnd = calendar.dateInterval(of: .month, for: displayedMonth)?.end
-        else { return nil }
-        let monthMap = focusByDay.filter { $0.key >= monthStart && $0.key < monthEnd }
-        return StatisticsAggregator.bestDay(in: monthMap)
-    }
-
-    private var weekChartData: [(date: Date, minutes: Double)] {
-        let startOfWeek = calendar.date(from: calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: Date()))!
-        return (0..<7).compactMap { offset -> (Date, Double)? in
-            guard let day = calendar.date(byAdding: .day, value: offset, to: startOfWeek) else { return nil }
-            let start = calendar.startOfDay(for: day)
-            return (start, (focusByDay[start] ?? 0) / 60)
-        }
-    }
-
     var body: some View {
-        Group {
+        let focusByDay = StatisticsAggregator.dailyFocusMap(from: statistics)
+        let dayTotals = StatisticsAggregator.dailyTotals(from: statistics)
+        let week = weekDays(focusByDay)
+
+        TomatoPage {
+            headline(week: week, focusByDay: focusByDay, dayTotals: dayTotals)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            WeekBars(days: week, selectedDay: $weekDay)
             if isSubscribed {
-                statisticsContent
-            } else {
-                paywallContent
+                TomatoPart(arrangements: [.sideBySide]) { FocusInsightCard() }
             }
-        }
-        .navigationTitle("Statistics")
-        .onAppear {
-            SharedStatsSync.publish(from: statistics)
-        }
-        .sheet(isPresented: Binding(
-            get: { selectedDay != nil },
-            set: { if !$0 { selectedDay = nil } }
-        )) {
-            if let selectedDay {
-                DayFocusDetailSheet(
-                    date: selectedDay,
-                    total: dayTotals[calendar.startOfDay(for: selectedDay)]
-                )
-            }
-        }
-    }
-
-    private var statisticsContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                headline
-
+        } trailing: {
+            // This week is free; the calendar, records and insights are Pro.
+            if isSubscribed {
                 TomatoSplashCalendarView(
                     focusByDay: focusByDay,
+                    dayTotals: dayTotals,
                     displayedMonth: $displayedMonth,
-                    selectedDay: $selectedDay
+                    selectedDay: $calendarDay
                 )
-
-                metricGrid
-
-                weekChartSection
+                // Below the calendar when stacked, so late advice can't move it while tomatoes fly.
+                TomatoPart(arrangements: [.stacked, .tall]) { FocusInsightCard() }
+            } else {
+                lockedCalendar
             }
-            .padding(.horizontal)
-            .padding(.bottom, 24)
+        }
+        .tomatoNavigation("Statistics")
+        .onAppear { SharedStatsSync.publish(from: statistics) }
+        .sheet(isPresented: $showingPaywall) { SubscriptionStoreContentView() }
+    }
+
+    private func weekDays(_ focusByDay: [Date: TimeInterval]) -> [(date: Date, seconds: TimeInterval)] {
+        guard let start = calendar.dateInterval(of: .weekOfYear, for: .now)?.start else { return [] }
+        return (0..<7).compactMap { offset in
+            guard let day = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
+            let key = calendar.startOfDay(for: day)
+            return (key, focusByDay[key] ?? 0)
         }
     }
 
-    private var headline: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("\(StatisticsAggregator.formatFocusTime(weekFocusSeconds)) this week")
-                .font(.title2.weight(.bold))
-                .fontDesign(.rounded)
+    // MARK: - Headline
 
-            HStack(spacing: 10) {
-                Label("\(currentStreak)-day streak", systemImage: "flame.fill")
-                    .foregroundStyle(StatisticsAggregator.splashDeep)
+    private func headline(
+        week: [(date: Date, seconds: TimeInterval)],
+        focusByDay: [Date: TimeInterval],
+        dayTotals: [Date: StatisticsAggregator.DayTotal]
+    ) -> some View {
+        let seconds = weekDay.map { focusByDay[$0] ?? 0 } ?? week.reduce(0) { $0 + $1.seconds }
 
-                Text("·")
-                    .foregroundStyle(.secondary)
-
-                Text("Best run \(longestStreak)")
-                    .foregroundStyle(.secondary)
+        return VStack(alignment: .leading, spacing: 2) {
+            Group {
+                if let weekDay {
+                    Text(verbatim: weekDay.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                } else {
+                    Text("This week")
+                }
             }
-            .font(.subheadline.weight(.semibold))
-            .fontDesign(.rounded)
+            .font(.headline)
+            .opacity(0.85)
+
+            Text(verbatim: StatisticsAggregator.formatFocusTime(seconds))
+                .font(.system(size: 64, weight: .heavy, design: .rounded))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+
+            // Fixed height: the day's blocks replace the streak without moving the bars.
+            Group {
+                if let weekDay {
+                    dayDetail(weekDay, total: dayTotals[weekDay])
+                } else {
+                    streak(focusByDay)
+                }
+            }
+            .frame(height: 56)
         }
-        .padding(.top, 8)
+        .accessibilityElement(children: .combine)
     }
 
-    private var metricGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            StatCard(
-                title: "Active days",
-                value: "\(activeDaysInDisplayedMonth)",
-                icon: "calendar",
-                color: StatisticsAggregator.splashCoral
-            )
-            StatCard(
-                title: "Month focus",
-                value: StatisticsAggregator.formatFocusTime(monthFocusSeconds),
-                icon: "clock.fill",
-                color: StatisticsAggregator.splashDeep
-            )
-            StatCard(
-                title: "Best day",
-                value: bestDayValue,
-                icon: "star.fill",
-                color: .orange
-            )
-            StatCard(
-                title: "Longest streak",
-                value: "\(longestStreak)",
-                icon: "flame.fill",
-                color: StatisticsAggregator.splashDeep
-            )
+    private func streak(_ focusByDay: [Date: TimeInterval]) -> some View {
+        HStack(spacing: 8) {
+            Label("\(StatisticsAggregator.currentStreak(focusByDay: focusByDay))-day streak", systemImage: "flame.fill")
+                .foregroundStyle(BrandColors.tomatoRed)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(.white, in: Capsule())
+            Text("Best run \(StatisticsAggregator.longestStreak(focusByDay: focusByDay))")
+                .opacity(0.85)
+        }
+        .font(.subheadline.weight(.bold))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+    }
+
+    /// The day's blocks as the timer draws them, or its count when only totals were kept.
+    @ViewBuilder
+    private func dayDetail(_ day: Date, total: StatisticsAggregator.DayTotal?) -> some View {
+        let blocks = sessions.filter { calendar.isDate($0.startedAt, inSameDayAs: day) }.suffix(6)
+        if blocks.isEmpty {
+            HStack(spacing: 6) {
+                Text("Timers completed")
+                Text(verbatim: "\(total?.timersCompleted ?? 0)")
+            }
+            .font(.subheadline.weight(.bold))
+            .opacity(0.85)
+        } else {
+            HStack(spacing: 6) {
+                ForEach(blocks) { block in
+                    let minutes = Int((block.focusSeconds / 60).rounded())
+                    let size = 30 + min(CGFloat(minutes), 60) * 0.4
+                    Text(verbatim: "\(minutes)")
+                        .font(.system(size: 14, weight: .heavy))
+                        .foregroundStyle(BrandColors.tomatoRed)
+                        .frame(width: size, height: size)
+                        .background(.white, in: Circle())
+                }
+            }
+            .transition(.scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
         }
     }
 
-    private var bestDayValue: String {
-        guard let best = bestDayInDisplayedMonth else { return "—" }
-        return StatisticsAggregator.formatFocusTime(best.seconds)
-    }
+    // MARK: - Free
 
-    private var weekChartSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("This week")
-                .font(.headline.weight(.semibold))
-                .fontDesign(.rounded)
-
-            Chart {
-                ForEach(weekChartData, id: \.date) { item in
-                    BarMark(
-                        x: .value("Day", item.date, unit: .day),
-                        y: .value("Minutes", item.minutes)
+    private var lockedCalendar: some View {
+        VStack(spacing: 18) {
+            HStack(spacing: 2) {
+                ForEach(0..<5, id: \.self) { index in
+                    LiquidTomatoSplash(
+                        seed: UInt64(index * 7 + 3),
+                        color: StatisticsAggregator.splashColor(intensity: 0.3 + Double(index) * 0.18),
+                        size: 30 + CGFloat(index) * 7
                     )
-                    .foregroundStyle(StatisticsAggregator.splashDeep.gradient)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
             }
-            .frame(height: 160)
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .day)) { _ in
-                    AxisValueLabel(format: .dateTime.weekday(.narrow))
-                }
+            .frame(height: 84)
+            .accessibilityHidden(true)
+
+            VStack(spacing: 8) {
+                Text("Tomato splash calendar")
+                    .font(.title2.weight(.heavy))
+                Text("See every focus day as a tomato hit — streaks, heat, and a stage full of smashed tomatoes. Unlock with Progressive Pro.")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
             }
-            .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 3))
-            }
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(.systemBackground))
-        )
-    }
+            .multilineTextAlignment(.center)
+            .foregroundStyle(Color.primary)
 
-    private var paywallContent: some View {
-        VStack(spacing: 20) {
-            ZStack {
-//                TomatoSplashShape(seed: 42)
-//                    .fill(StatisticsAggregator.splashDeep.opacity(0.9))
-//                    .frame(width: 88, height: 88)
-                Image(systemName: "fireworks")
-                    .font(.system(size: 64, weight: .semibold))
-                    .foregroundStyle(OnboardingStyle.tomatoRed)
-            }
-
-            Text("Tomato splash calendar")
-                .font(.title.weight(.bold))
-                .fontDesign(.rounded)
-
-            Text("See every focus day as a tomato hit — streaks, heat, and a stage full of smashed tomatoes. Unlock with Progressive Pro.")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal)
-
-            Button {
-                showingPaywall = true
-            } label: {
+            Button { showingPaywall = true } label: {
                 Text("Upgrade to Pro")
                     .font(.headline.weight(.bold))
-                    .fontDesign(.rounded)
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(OnboardingStyle.tomatoRed)
-                    .clipShape(Capsule())
+                    .padding(.vertical, 16)
+                    .background(BrandColors.tomatoRed, in: Capsule())
             }
-            .padding(.horizontal)
+            .buttonStyle(.plain)
         }
-        .padding()
-        .sheet(isPresented: $showingPaywall) {
-            SubscriptionStoreContentView()
-        }
-    }
-}
-
-struct StatCard: View {
-    let title: String
-    let value: String
-    let icon: String
-    let color: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .foregroundStyle(color)
-                Text(title)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
-            Text(value)
-                .font(.title2.weight(.bold))
-                .fontDesign(.rounded)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(Color(.systemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(22)
+        .background(StatisticsAggregator.stageFloor, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
     }
 }
 

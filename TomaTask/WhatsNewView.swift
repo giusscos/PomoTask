@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Bump `version` when the feature list changes so existing users see it once after updating.
 enum WhatsNew {
-    static let version = "1.1.2"
+    static let version = "1.1.4-2" // app version, then the sheet's own revision
     static let lastSeenVersionKey = "whatsNewLastSeenVersion"
 }
 
@@ -16,20 +16,29 @@ struct WhatsNewFeature: Identifiable {
 
 let newFeatures: [WhatsNewFeature] = [
     WhatsNewFeature(
-        title: "Try Progressive free",
+        title: "Progressive remembers you",
         icon: "dial.medium.fill",
-        description: "Your first 3 Progressive focus sessions are on us. Start at 5 minutes and let each block grow with your flow.",
-        hiddenForSubscribers: true
+        description: "Sessions start at the length that works for you, and ease you back in after a break."
     ),
     WhatsNewFeature(
-        title: "Drag the dial",
-        icon: "hand.draw.fill",
-        description: "While paused, drag the dial to wind time up or down, then pick up right where you left off."
+        title: "Plan with Apple Intelligence",
+        icon: "sparkles",
+        description: "Say what you want to get done and get a timer that fits. It all happens on your device."
     ),
     WhatsNewFeature(
-        title: "A better Apple Watch app",
-        icon: "applewatch",
-        description: "Progressive stays in sync with your iPhone and Live Activity, with struggle check-ins right on your wrist."
+        title: "Stats you can tap",
+        icon: "chart.bar.fill",
+        description: "Pick a day in the chart to see its focus time and every block."
+    ),
+    WhatsNewFeature(
+        title: "New Lock Screen timer",
+        icon: "lock.iphone",
+        description: "Follow your progress and pause without opening the app."
+    ),
+    WhatsNewFeature(
+        title: "Timers keep running",
+        icon: "timer",
+        description: "Check your stats or browse your timers without losing your session."
     ),
 ]
 
@@ -37,8 +46,7 @@ struct WhatsNewView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(Store.self) private var store
 
-    @AppStorage("hasSeenWhatsNew") private var hasSeenWhatsNew: Bool = false
-    @AppStorage(WhatsNew.lastSeenVersionKey) private var lastSeenVersion: String = ""
+    @State private var showingReview = false
 
     private var visibleFeatures: [WhatsNewFeature] {
         let isSubscribed = !store.purchasedSubscriptions.isEmpty
@@ -46,45 +54,46 @@ struct WhatsNewView: View {
     }
 
     var body: some View {
-        NavigationStack {
-                VStack {
-                    Image(systemName: "sparkles")
-                        .font(.title)
-                        .symbolRenderingMode(.multicolor)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                Text("What's New")
+                    .font(.system(size: 44, weight: .heavy))
+                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
 
-                    Text("What's New")
-                        .font(.largeTitle)
-                        .fontWeight(.bold)
-                        .padding(.top)
-
-                    Text("Discover the latest features")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-
-                    VStack (alignment: .leading, spacing: 32) {
-                        ForEach(visibleFeatures) { feature in
-                            FeatureRow(title: feature.title, icon: feature.icon, description: feature.description)
-                        }
+                VStack(alignment: .leading, spacing: 24) {
+                    ForEach(visibleFeatures) { feature in
+                        FeatureRow(title: feature.title, icon: feature.icon, description: feature.description)
                     }
-                    .padding(.vertical, 48)
-                    .frame(maxHeight: .infinity, alignment: .top)
-
-                    Button("Continue") {
-                        hasSeenWhatsNew = true
-                        lastSeenVersion = WhatsNew.version
-                        dismiss()
-                    }
-                    .font(.headline)
-                    .padding()
-                    .frame(maxWidth: .infinity)
-                    .background(Color.accentColor)
-                    .foregroundStyle(Color.white)
-                    .clipShape(Capsule())
-
+                }
             }
-            .padding(.horizontal)
-            .navigationBarTitleDisplayMode(.inline)
+            .padding(.horizontal, 28)
+            .padding(.top, 40)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 520, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 4) {
+                Button { dismiss() } label: { TomatoCapsuleLabel(title: "Continue") }
+                Button("Rate PomoTask") { showingReview = true }
+                    .font(.headline.weight(.bold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
+            .background(BrandColors.tomatoRed)
+        }
+        .fontDesign(.rounded)
+        .foregroundStyle(.white)
+        .background(BrandColors.tomatoRed.ignoresSafeArea())
+        .presentationBackground(BrandColors.tomatoRed)
+        .sheet(isPresented: $showingReview) { ReviewSheet() }
     }
 }
 
@@ -94,21 +103,83 @@ struct FeatureRow: View {
     let description: LocalizedStringResource
 
     var body: some View {
-        HStack(alignment: .top) {
+        HStack(alignment: .top, spacing: 16) {
             Image(systemName: icon)
-                .font(.title2)
-                .foregroundColor(.accentColor)
-                .frame(width: 32)
+                .font(.system(size: 19, weight: .bold))
+                .foregroundStyle(BrandColors.tomatoRed)
+                .frame(width: 46, height: 46)
+                .background(.white, in: Circle())
+                .accessibilityHidden(true)
 
-            VStack(alignment: .leading) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.headline)
-
+                    .font(.headline.weight(.bold))
                 Text(description)
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
+                    .font(.subheadline.weight(.medium))
+                    .opacity(0.85)
             }
         }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Says why reviews matter, then opens the App Store's review form.
+struct ReviewSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var contentHeight: CGFloat = 420
+
+    var body: some View {
+        VStack(spacing: 24) {
+            // Growing like the focus blocks on the timer.
+            HStack(spacing: 8) {
+                ForEach(0..<5) { index in
+                    let size = 38 + CGFloat(index) * 6
+                    Image(systemName: "star.fill")
+                        .font(.system(size: size * 0.46, weight: .bold))
+                        .foregroundStyle(BrandColors.tomatoRed)
+                        .frame(width: size, height: size)
+                        .background(.white, in: Circle())
+                        .onboardingPop(delay: Double(index) * 0.06)
+                }
+            }
+            .accessibilityHidden(true)
+
+            VStack(spacing: 10) {
+                Text("Help PomoTask grow")
+                    .font(.title.weight(.heavy))
+                    .accessibilityAddTraits(.isHeader)
+                Text("Reviews help new people discover the app and tell us what to improve next.")
+                    .font(.body.weight(.medium))
+                    .opacity(0.9)
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+
+            VStack(spacing: 4) {
+                Button {
+                    openURL(ReviewPrompt.writeReviewURL)
+                    dismiss()
+                } label: {
+                    TomatoCapsuleLabel(title: "Write a Review")
+                }
+                Button("Not now") { dismiss() }
+                    .font(.headline.weight(.bold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 40)
+        .padding(.bottom, 12)
+        .frame(maxWidth: 520)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .fontDesign(.rounded)
+        .foregroundStyle(.white)
+        .presentationBackground(BrandColors.tomatoRed)
+        .presentationDetents([.height(contentHeight)])
+        .presentationDragIndicator(.visible)
     }
 }
 

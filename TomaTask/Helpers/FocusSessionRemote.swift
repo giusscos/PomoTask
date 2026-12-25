@@ -58,6 +58,7 @@ enum FocusSessionRemote {
             timeRemaining: remaining,
             isBreak: snapshot.isBreak,
             isPaused: true,
+            phaseDuration: snapshot.phaseDuration,
             title: snapshot.title
         )
     }
@@ -75,6 +76,7 @@ enum FocusSessionRemote {
             timeRemaining: remaining,
             isBreak: snapshot.isBreak,
             isPaused: false,
+            phaseDuration: snapshot.phaseDuration,
             title: snapshot.title
         )
     }
@@ -97,6 +99,7 @@ enum FocusSessionRemote {
             await startLiveActivity(
                 title: snapshot.title,
                 timeRemaining: duration,
+                phaseDuration: duration,
                 isBreak: false
             )
         } else {
@@ -106,17 +109,18 @@ enum FocusSessionRemote {
 
     // MARK: - Live Activity
 
-    private static func startLiveActivity(title: String, timeRemaining: TimeInterval, isBreak: Bool) async {
+    private static func startLiveActivity(title: String, timeRemaining: TimeInterval, phaseDuration: TimeInterval, isBreak: Bool) async {
         endLiveActivities()
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
-        let attributes = TomaTaskActivityAttributes(taskTitle: title)
+        let attributes = TomaTaskActivityAttributes(taskTitle: ["Progressive", "Break"].contains(title) ? "" : title)
         let endDate = Date().addingTimeInterval(timeRemaining)
         let state = TomaTaskActivityAttributes.ContentState(
             endDate: endDate,
             isBreak: isBreak,
             isPaused: false,
-            timeRemainingWhenPaused: timeRemaining
+            timeRemainingWhenPaused: timeRemaining,
+            phaseDuration: phaseDuration
         )
 
         do {
@@ -131,11 +135,15 @@ enum FocusSessionRemote {
         timeRemaining: TimeInterval,
         isBreak: Bool,
         isPaused: Bool,
+        phaseDuration: TimeInterval,
         title: String
     ) async {
         let activities = Activity<TomaTaskActivityAttributes>.activities
-        if activities.isEmpty, !isPaused {
-            await startLiveActivity(title: title, timeRemaining: timeRemaining, isBreak: isBreak)
+        if activities.isEmpty {
+            // The alarm brings its own Live Activity; a second one would stack under it.
+            if !isPaused, SharedTimerStore.alarmID == nil {
+                await startLiveActivity(title: title, timeRemaining: timeRemaining, phaseDuration: phaseDuration, isBreak: isBreak)
+            }
             return
         }
 
@@ -144,7 +152,8 @@ enum FocusSessionRemote {
             endDate: endDate,
             isBreak: isBreak,
             isPaused: isPaused,
-            timeRemainingWhenPaused: timeRemaining
+            timeRemainingWhenPaused: timeRemaining,
+            phaseDuration: phaseDuration
         )
         let content = ActivityContent(state: state, staleDate: isPaused ? nil : endDate)
 

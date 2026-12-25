@@ -13,6 +13,7 @@ struct OnboardingStruggleView: View {
             Image(systemName: "exclamationmark.bubble.fill")
                 .font(.system(size: 64, weight: .semibold))
                 .symbolRenderingMode(.hierarchical)
+                .onboardingLoop(.breathe, rest: 0.4)
                 .onboardingPop(delay: 0.05)
             
             Text("Stuck mid-session?")
@@ -55,7 +56,7 @@ struct OnboardingStruggleView: View {
         .onboardingChrome()
     }
     
-    private func strugglePoint(_ title: String, _ subtitle: String, delay: Double) -> some View {
+    private func strugglePoint(_ title: LocalizedStringKey, _ subtitle: LocalizedStringKey, delay: Double) -> some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.title3)

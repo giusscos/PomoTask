@@ -13,7 +13,7 @@ enum LiveActivityManager {
         !(SessionAlarmScheduler.usesAlarmKit && SessionCompletionAlert.isAlarmEnabled)
     }
 
-    static func start(taskTitle: String, timeRemaining: TimeInterval, isBreak: Bool) {
+    static func start(taskTitle: String, timeRemaining: TimeInterval, phaseDuration: TimeInterval, isBreak: Bool) {
         // Always clear any leftover custom activity so it can't stack with AlarmKit.
         endAll()
 
@@ -26,7 +26,8 @@ enum LiveActivityManager {
             endDate: endDate,
             isBreak: isBreak,
             isPaused: false,
-            timeRemainingWhenPaused: timeRemaining
+            timeRemainingWhenPaused: timeRemaining,
+            phaseDuration: phaseDuration
         )
 
         do {
@@ -44,15 +45,16 @@ enum LiveActivityManager {
         }
 
         let endDate = isPaused ? Date() : Date().addingTimeInterval(timeRemaining)
-        let state = TomaTaskActivityAttributes.ContentState(
-            endDate: endDate,
-            isBreak: isBreak,
-            isPaused: isPaused,
-            timeRemainingWhenPaused: timeRemaining
-        )
-        let content = ActivityContent(state: state, staleDate: isPaused ? nil : endDate)
 
         for activity in Activity<TomaTaskActivityAttributes>.activities {
+            let state = TomaTaskActivityAttributes.ContentState(
+                endDate: endDate,
+                isBreak: isBreak,
+                isPaused: isPaused,
+                timeRemainingWhenPaused: timeRemaining,
+                phaseDuration: activity.content.state.phaseDuration
+            )
+            let content = ActivityContent(state: state, staleDate: isPaused ? nil : endDate)
             Task {
                 await activity.update(content)
             }

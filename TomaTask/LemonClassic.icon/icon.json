@@ -1,56 +1,205 @@
 {
-  "fill" : {
-    "automatic-gradient" : "extended-gray:1.00000,1.00000"
-  },
-  "groups" : [
+  "fill-specializations": [
     {
-      "layers" : [
-        {
-          "glass" : false,
-          "image-name" : "lemon-stem.svg",
-          "name" : "lemon-stem",
-          "position" : {
-            "scale" : 1,
-            "translation-in-points" : [
-              10.427083333333371,
-              -164.8710937387242
-            ]
-          }
-        },
-        {
-          "glass" : false,
-          "image-name" : "lemon.svg",
-          "name" : "lemon",
-          "position" : {
-            "scale" : 1,
-            "translation-in-points" : [
-              0.34966442474558335,
-              -5.87109375
-            ]
+      "value": {
+        "linear-gradient": [
+          "extended-gray:1.00000,1.00000",
+          "display-p3:0.95000,0.92000,0.90000,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
           }
         }
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "extended-gray:0.17000,1.00000",
+          "extended-gray:0.06000,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "lemon-stem.svg",
+          "name": "lemon-stem",
+          "glass": true,
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              10.43,
+              -164.87
+            ]
+          },
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "display-p3:0.20000,0.78000,0.36000,1.00000",
+                  "display-p3:0.02000,0.50000,0.22000,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "display-p3:0.24000,0.80000,0.40000,1.00000",
+                  "display-p3:0.03000,0.48000,0.22000,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-gray:1.00000,1.00000"
+              }
+            }
+          ]
+        }
       ],
-      "position" : {
-        "scale" : 1.8,
-        "translation-in-points" : [
+      "position": {
+        "scale": 1.8,
+        "translation-in-points": [
           0,
           0
         ]
       },
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.4
       },
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.5
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "lemon.svg",
+          "name": "lemon",
+          "glass": true,
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0.35,
+              -5.87
+            ]
+          },
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "display-p3:1.00000,0.89000,0.30000,1.00000",
+                  "display-p3:0.95000,0.72000,0.03000,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "display-p3:1.00000,0.89000,0.32000,1.00000",
+                  "display-p3:0.90000,0.68000,0.03000,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-gray:0.62000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "position": {
+        "scale": 1.8,
+        "translation-in-points": [
+          0,
+          0
+        ]
+      },
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.4
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
       }
     }
   ],
-  "supported-platforms" : {
-    "circles" : [
+  "supported-platforms": {
+    "circles": [
       "watchOS"
     ],
-    "squares" : "shared"
+    "squares": "shared"
   }
 }

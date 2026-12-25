@@ -73,11 +73,13 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Helpers/BrandColors.swift,
+				Helpers/FocusPlanner.swift,
 				Helpers/ProgressiveDuration.swift,
 				Helpers/SharedTimerStore.swift,
 				Helpers/SharedTimerSync.swift,
 				Helpers/WatchSessionManager.swift,
 				Localizable.xcstrings,
+				Model/FocusSession.swift,
 				Model/Statistics.swift,
 				Model/Store.swift,
 				Model/TomaTask.swift,
@@ -511,8 +513,8 @@
 		68617FE52CA43D2A003E906E /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "LemonClassic CarrotClassic EggPlantAppIcon CarrotAppIcon LemonAppIcon EggPlantClassic TomatoMinimalClassic";
-				ASSETCATALOG_COMPILER_APPICON_NAME = TomatoAppIcon;
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "LemonClassic CarrotClassic EggPlantAppIcon CarrotAppIcon LemonAppIcon EggPlantClassic TomatoMinimalClassic TomatoAppIcon TomatoSliceAppIcon";
+				ASSETCATALOG_COMPILER_APPICON_NAME = TomatoDialAppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = TomaTask/TomaTask.entitlements;
@@ -534,7 +536,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.3;
+				MARKETING_VERSION = 1.1.4;
 				PRODUCT_BUNDLE_IDENTIFIER = giusscos.TomaTask;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -550,8 +552,8 @@
 		68617FE62CA43D2A003E906E /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "LemonClassic CarrotClassic EggPlantAppIcon CarrotAppIcon LemonAppIcon EggPlantClassic TomatoMinimalClassic";
-				ASSETCATALOG_COMPILER_APPICON_NAME = TomatoAppIcon;
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "LemonClassic CarrotClassic EggPlantAppIcon CarrotAppIcon LemonAppIcon EggPlantClassic TomatoMinimalClassic TomatoAppIcon TomatoSliceAppIcon";
+				ASSETCATALOG_COMPILER_APPICON_NAME = TomatoDialAppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = TomaTask/TomaTask.entitlements;
@@ -573,7 +575,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.3;
+				MARKETING_VERSION = 1.1.4;
 				PRODUCT_BUNDLE_IDENTIFIER = giusscos.TomaTask;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -604,7 +606,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.3;
+				MARKETING_VERSION = 1.1.4;
 				PRODUCT_BUNDLE_IDENTIFIER = giusscos.TomaTask.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -634,7 +636,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.3;
+				MARKETING_VERSION = 1.1.4;
 				PRODUCT_BUNDLE_IDENTIFIER = giusscos.TomaTask.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -662,7 +664,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.3;
+				MARKETING_VERSION = 1.1.4;
 				PRODUCT_BUNDLE_IDENTIFIER = giusscos.TomaTask.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -689,7 +691,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.3;
+				MARKETING_VERSION = 1.1.4;
 				PRODUCT_BUNDLE_IDENTIFIER = giusscos.TomaTask.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

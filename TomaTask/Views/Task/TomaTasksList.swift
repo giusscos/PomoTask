@@ -20,6 +20,8 @@ struct TomaTasksList: View {
     @State private var selection = Set<PersistentIdentifier>()
     @State private var editMode: EditMode = .inactive
     @State private var showDeleteConfirmation = false
+    @State private var showPlanner = false
+    @State private var canPlan = false
     
     private var isSelecting: Bool { editMode.isEditing }
     
@@ -48,6 +50,12 @@ struct TomaTasksList: View {
                             .padding(.horizontal)
                     }
                     .buttonStyle(.borderedProminent)
+
+                    if canPlan {
+                        Button { showPlanner = true } label: {
+                            Label("Plan with Apple Intelligence", systemImage: "sparkles")
+                        }
+                    }
                 }
             } else {
                 // Multi-select: tap Select, drag along the circles, or two-finger swipe down the list.
@@ -124,9 +132,29 @@ struct TomaTasksList: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: addTask) {
-                        Image(systemName: "plus")
+                if canPlan, openedTaskID != nil {
+                    // The split view's list column has no room for two buttons beside the title.
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button(action: addTask) { Label("New Timer", systemImage: "plus") }
+                            Button { showPlanner = true } label: { Label("Plan with Apple Intelligence", systemImage: "sparkles") }
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel("New Timer")
+                    }
+                } else {
+                    if canPlan {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button { showPlanner = true } label: { Image(systemName: "sparkles") }
+                                .accessibilityLabel("Plan with Apple Intelligence")
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(action: addTask) {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel("New Timer")
                     }
                 }
             }
@@ -143,6 +171,16 @@ struct TomaTasksList: View {
         .onChange(of: tomaTasks.count) { _, count in
             if count == 0 { endSelection() }
         }
+        .sheet(isPresented: $showPlanner) { PlanTimerSheet() }
+        .onAppear {
+            canPlan = FocusCoach.isAvailable
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-screenshotPlan") { showPlanner = true }
+            if ProcessInfo.processInfo.arguments.contains("-screenshotOpenTimer"), let openedTaskID {
+                openedTaskID.wrappedValue = tomaTasks.first { $0.title == "Deep Work" }?.persistentModelID
+            }
+            #endif
+        }
         .sheet(item: $sheetConfig) { config in
             EditTask(task: config.task, isNew: config.isNew)
                 .id(config.task.persistentModelID)
@@ -155,11 +193,13 @@ struct TomaTasksList: View {
     }
     
     private func deleteTask(item: TomaTask) {
+        ClassicSessions.shared.endSession(for: item.persistentModelID)
         modelContext.delete(item)
     }
     
     private func deleteSelected() {
         for task in tomaTasks where selection.contains(task.persistentModelID) {
+            ClassicSessions.shared.endSession(for: task.persistentModelID)
             modelContext.delete(task)
         }
         try? modelContext.save()

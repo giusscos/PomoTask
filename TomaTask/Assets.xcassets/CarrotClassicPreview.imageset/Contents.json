@@ -1,21 +1,22 @@
 {
-  "images" : [
+  "images": [
     {
-      "filename" : "AppIcon 3.png",
-      "idiom" : "universal",
-      "scale" : "1x"
+      "filename": "CarrotClassicPreview.png",
+      "idiom": "universal"
     },
     {
-      "idiom" : "universal",
-      "scale" : "2x"
-    },
-    {
-      "idiom" : "universal",
-      "scale" : "3x"
+      "filename": "CarrotClassicPreview-dark.png",
+      "idiom": "universal",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
     }
   ],
-  "info" : {
-    "author" : "xcode",
-    "version" : 1
+  "info": {
+    "author": "xcode",
+    "version": 1
   }
 }

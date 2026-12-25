@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TomatoSplashCalendarView: View {
     let focusByDay: [Date: TimeInterval]
+    let dayTotals: [Date: StatisticsAggregator.DayTotal]
     @Binding var displayedMonth: Date
     @Binding var selectedDay: Date?
 
@@ -11,9 +12,12 @@ struct TomatoSplashCalendarView: View {
     @State private var revealedDays: Set<Date> = []
     @State private var animationToken = 0
     @State private var revealTask: Task<Void, Never>?
+    @State private var isOnScreen = false
+    @State private var hasPlayed = false
+    @State private var cellSize: CGFloat = 44
 
     private let calendar = Calendar.current
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
 
     private var monthTitle: String {
         displayedMonth.formatted(.dateTime.month(.wide).year())
@@ -66,8 +70,9 @@ struct TomatoSplashCalendarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
+            readout
 
-            LazyVGrid(columns: columns, spacing: 8) {
+            LazyVGrid(columns: columns, spacing: 2) {
                 ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
                         .font(.caption2.weight(.semibold))
@@ -79,20 +84,16 @@ struct TomatoSplashCalendarView: View {
                     if let date {
                         dayCell(for: date)
                     } else {
-                        Color.clear.frame(height: 36)
+                        Color.clear.frame(height: cellSize)
                     }
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width / 7 } action: { cellSize = min(max($0 * 0.92, 40), 64) }
+
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(StatisticsAggregator.stageFloor)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(StatisticsAggregator.splashDeep.opacity(0.08), lineWidth: 1)
-        )
+        .foregroundStyle(Color.primary, Color.secondary)
+        .padding(18)
+        .background(StatisticsAggregator.stageFloor, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
         .coordinateSpace(name: "tomatoStage")
         .overlay {
             if !reduceMotion {
@@ -123,19 +124,26 @@ struct TomatoSplashCalendarView: View {
             }
             cellFrames = Array(best.values)
         }
+        // Throws start when the calendar can be seen, not when the page opens.
+        .onScrollVisibilityChange(threshold: 0.35) { visible in
+            isOnScreen = visible
+            if visible, !hasPlayed { startAssaultSequence() }
+        }
         .onAppear {
-            startAssaultSequence()
+            if isOnScreen { startAssaultSequence() }
         }
         .onChange(of: displayedMonth) { _, _ in
+            selectedDay = nil
             startAssaultSequence()
         }
         .onChange(of: activeDays.map(\.timeIntervalSinceReferenceDate)) { _, _ in
             // Stats may load after first paint.
-            if revealedDays.isEmpty {
+            if isOnScreen, revealedDays.isEmpty {
                 startAssaultSequence()
             }
         }
         .onDisappear {
+            hasPlayed = false
             revealTask?.cancel()
         }
     }
@@ -156,6 +164,7 @@ struct TomatoSplashCalendarView: View {
         revealTask?.cancel()
         revealedDays = []
         animationToken += 1
+        hasPlayed = true
 
         let days = activeDays
         guard !days.isEmpty else {
@@ -168,9 +177,10 @@ struct TomatoSplashCalendarView: View {
         }
 
         // Primary: UIKit assault calls reveal(date) on impact.
-        // Safety net: if preferences/UIKit never fire, still show splashes.
+        // Safety net for throws that never fire. It waits until every tomato has landed,
+        // otherwise the whole month splashes while tomatoes are still in the air.
         revealTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            try? await Task.sleep(for: .seconds(TomatoAssaultView.lastImpact(count: days.count) + 1.2))
             guard !Task.isCancelled else { return }
             if revealedDays.count < days.count {
                 revealAllActiveDays(animated: true)
@@ -210,11 +220,14 @@ struct TomatoSplashCalendarView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Previous month")
 
             Spacer()
 
-            Text(monthTitle)
-                .font(.headline.weight(.bold))
+            Text(verbatim: selectedDay.map { $0.formatted(.dateTime.weekday(.wide).day().month(.wide)) } ?? monthTitle)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .font(.title3.weight(.heavy))
                 .fontDesign(.rounded)
 
             Spacer()
@@ -230,7 +243,50 @@ struct TomatoSplashCalendarView: View {
             }
             .buttonStyle(.plain)
             .disabled(!canGoForward)
+            .accessibilityLabel("Next month")
         }
+    }
+
+    // MARK: - Readout
+
+    private var monthFocus: [Date: TimeInterval] {
+        focusByDay.filter { $0.value > 0 && calendar.isDate($0.key, equalTo: displayedMonth, toGranularity: .month) }
+    }
+
+    /// The month's totals, or the tapped day's. Both have the same shape, so nothing moves.
+    private var readout: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if let selectedDay {
+                let total = dayTotals[calendar.startOfDay(for: selectedDay)]
+                fact(StatisticsAggregator.formatFocusTime(total?.totalFocusTime ?? 0), "Focus time")
+                fact("\(total?.timersStarted ?? 0)", "Timers started")
+                fact("\(total?.timersCompleted ?? 0)", "Timers completed")
+            } else {
+                let month = monthFocus
+                fact(StatisticsAggregator.formatFocusTime(month.values.reduce(0, +)), "Month focus")
+                fact("\(month.count)", "Active days")
+                fact(month.values.max().map(StatisticsAggregator.formatFocusTime) ?? "—", "Best day")
+            }
+        }
+        .fontDesign(.rounded)
+        .padding(.horizontal, 8)
+        .padding(.bottom, 6)
+    }
+
+    private func fact(_ value: String, _ label: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(verbatim: value)
+                .font(.title2.weight(.heavy))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+            Text(label)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.65)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private var canGoForward: Bool {
@@ -250,38 +306,41 @@ struct TomatoSplashCalendarView: View {
         let showSplash = focus > 0 && revealedDays.contains(where: { calendar.isDate($0, inSameDayAs: date) })
 
         return Button {
-            selectedDay = date
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(.snappy(duration: 0.25)) { selectedDay = isSelected ? nil : date }
         } label: {
             ZStack {
                 if focus > 0 {
                     LiquidTomatoSplash(
                         seed: seed,
                         color: color,
-                        size: 32,
+                        size: cellSize * 0.76,
                         explosiveness: 0.55 + CGFloat(intensity) * 0.55
                     )
+                    // A solid middle keeps the day number readable on small splashes.
+                    .background(Circle().fill(color).frame(width: cellSize * 0.52, height: cellSize * 0.52))
                     .opacity(showSplash ? 1 : 0)
                 } else {
                     Circle()
                         .fill(Color(.tertiarySystemFill))
-                        .frame(width: 30, height: 30)
+                        .frame(width: cellSize * 0.68, height: cellSize * 0.68)
                 }
 
                 Text("\(dayNumber)")
-                    .font(.caption.weight(focus > 0 && showSplash ? .bold : .medium))
+                    .font(.system(size: cellSize * 0.29, weight: focus > 0 && showSplash ? .heavy : .medium))
                     .fontDesign(.rounded)
                     .foregroundStyle(focus > 0 && showSplash ? Color.white : Color.secondary)
                     .shadow(color: showSplash ? .black.opacity(0.2) : .clear, radius: 1)
 
-                if isToday {
+                if isToday || isSelected {
                     Circle()
-                        .strokeBorder(StatisticsAggregator.splashDeep.opacity(0.55), lineWidth: 1.5)
-                        .frame(width: 36, height: 36)
+                        .strokeBorder(StatisticsAggregator.splashDeep.opacity(isSelected ? 1 : 0.45), lineWidth: isSelected ? 2.5 : 1.5)
+                        .frame(width: cellSize * 0.9, height: cellSize * 0.9)
                 }
             }
-            .frame(height: 44)
+            .frame(height: cellSize)
             .frame(maxWidth: .infinity)
-            .scaleEffect(isSelected ? 1.08 : 1)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .background(
@@ -314,27 +373,5 @@ struct TomatoSplashCalendarView: View {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             displayedMonth = next
         }
-    }
-}
-
-struct DayFocusDetailSheet: View {
-    let date: Date
-    let total: StatisticsAggregator.DayTotal?
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    LabeledContent("Focus time", value: StatisticsAggregator.formatFocusTime(total?.totalFocusTime ?? 0))
-                    LabeledContent("Timers started", value: "\(total?.timersStarted ?? 0)")
-                    LabeledContent("Timers completed", value: "\(total?.timersCompleted ?? 0)")
-                } header: {
-                    Text(date.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
-                }
-            }
-            .navigationTitle("Day splash")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-        .presentationDetents([.medium])
     }
 }

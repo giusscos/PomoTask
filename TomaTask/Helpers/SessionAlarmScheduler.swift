@@ -15,9 +15,10 @@ enum SessionAlarmScheduler {
         activeAlarmID != nil || SharedTimerStore.alarmID != nil
     }
 
+    /// False once the permission is declined, so sound, notifications and the app's own Live Activity take over.
     static var usesAlarmKit: Bool {
         if #available(iOS 26.0, *) {
-            return true
+            return AlarmManager.shared.authorizationState != .denied
         }
         return false
     }
@@ -44,7 +45,7 @@ enum SessionAlarmScheduler {
         }
     }
 
-    static func schedule(duration: TimeInterval, isBreak: Bool, title: String) async {
+    static func schedule(duration: TimeInterval, isBreak: Bool, title: String, taskTitle: String? = nil) async {
         guard SessionCompletionAlert.isAlarmEnabled, duration > 0 else {
             cancel()
             return
@@ -52,9 +53,17 @@ enum SessionAlarmScheduler {
 
         guard #available(iOS 26.0, *) else { return }
 
-        let authorized = await requestAuthorizationIfNeeded()
-        guard authorized else {
-            print("AlarmKit not authorized — system alarm will not fire")
+        let isFirstAsk = AlarmManager.shared.authorizationState == .notDetermined
+        guard await requestAuthorizationIfNeeded() else {
+            // Declined just now: this session started expecting an alarm, so give it the fallback.
+            if isFirstAsk {
+                LiveActivityManager.start(
+                    taskTitle: taskTitle ?? "",
+                    timeRemaining: duration,
+                    phaseDuration: duration,
+                    isBreak: isBreak
+                )
+            }
             return
         }
 
@@ -109,7 +118,7 @@ enum SessionAlarmScheduler {
                 countdown: countdown,
                 paused: paused
             ),
-            metadata: TomaTaskAlarmMetadata(isBreak: isBreak),
+            metadata: TomaTaskAlarmMetadata(isBreak: isBreak, title: taskTitle),
             tintColor: isBreak
                 ? Color(red: 0.72, green: 0.22, blue: 0.28)
                 : Color(red: 0.86, green: 0.14, blue: 0.14)

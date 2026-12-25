@@ -38,7 +38,7 @@ extension View {
 }
 
 struct OnboardingContinueButton: View {
-    let title: String
+    let title: LocalizedStringKey
     
     var body: some View {
         Text(title)
@@ -56,7 +56,10 @@ struct OnboardingContinueButton: View {
 struct OnboardingChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
+            // A phone-sized column on iPad and the open iPhone Duo, centered on the red field.
+            .frame(maxWidth: 520, maxHeight: 860)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clearOfFold()
             .foregroundStyle(.white)
             .background(OnboardingStyle.tomatoRed.ignoresSafeArea())
             .toolbarBackground(.hidden, for: .navigationBar)

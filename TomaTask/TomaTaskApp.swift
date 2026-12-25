@@ -15,14 +15,21 @@ struct TomaTaskApp: App {
     @State private var store = Store()
     
     init() {
+        #if DEBUG
+        // Shows the onboarding again; timers, statistics and settings stay.
+        if ProcessInfo.processInfo.arguments.contains("-resetOnboarding") {
+            ["hasCompletedOnboarding", "hasSeenWhatsNew"].forEach(UserDefaults.standard.removeObject)
+        }
+        #endif
         try? Tips.configure([.displayFrequency(.immediate)])
         WatchSessionManager.shared.activate()
         do {
-            container = try ModelContainer(for: TomaTask.self, Statistics.self)
+            container = try ModelContainer(for: TomaTask.self, Statistics.self, FocusSession.self)
             container.mainContext.undoManager = UndoManager()
             #if DEBUG
             // Seeds demo data for screenshot runs.
             if ProcessInfo.processInfo.arguments.contains("-seedScreenshotData") {
+                Tips.hideAllTipsForTesting()
                 try? ScreenshotDataSeeder.seed(into: container.mainContext)
             }
             #endif

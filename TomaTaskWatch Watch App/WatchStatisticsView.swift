@@ -254,7 +254,7 @@ struct WatchStatisticsChartView: View {
 }
 
 struct WatchStatRow: View {
-    let title: String
+    let title: LocalizedStringKey
     let value: String
     let icon: String
     let color: Color

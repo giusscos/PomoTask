@@ -17,7 +17,9 @@ struct PomodoroDialPicker: View {
     var isInteractive: Bool
     var onWind: (Int) -> Void
     
-    var itemWidth: CGFloat = 28
+    /// Grows the time and ruler on large screens.
+    var scale: CGFloat = 1
+    private var itemWidth: CGFloat { 28 * scale }
     var majorStep: Int = 5
     
     @State private var dragStartMinutes: Double = 0
@@ -62,29 +64,32 @@ struct PomodoroDialPicker: View {
     }
     
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 12 * scale) {
             Text(displayTimeLabel)
-                .font(.system(size: 64, weight: .heavy, design: .rounded))
+                .font(.system(size: 64 * scale, weight: .heavy, design: .rounded))
                 .monospacedDigit()
                 .contentTransition(.numericText())
                 .animation(.snappy(duration: 0.2), value: isDragging ? snappedInt : Int(remainingMinutes.rounded()))
                 .foregroundStyle(.white)
+                // Keeps these animations to the digits: without it the first layout slides in from the corner.
+                .geometryGroup()
             
             ZStack(alignment: .top) {
                 Canvas { ctx, size in
                     drawRuler(ctx: ctx, size: size)
                 }
-                .frame(height: 80)
+                .frame(height: 80 * scale)
                 .animation(isDragging ? nil : .linear(duration: 0.1), value: remainingMinutes)
+                .geometryGroup()
                 
                 Image(systemName: "arrowtriangle.down.fill")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: 11 * scale, weight: .bold))
                     .foregroundStyle(.white)
                     .offset(y: 0)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .shadow(color: .black.opacity(0.2), radius: 1, y: 1)
             }
-            .frame(height: 80)
+            .frame(height: 80 * scale)
             .mask {
                 LinearGradient(
                     stops: [
@@ -149,8 +154,8 @@ struct PomodoroDialPicker: View {
             
             let inRange = i >= range.lowerBound && i <= range.upperBound
             let isMajor = i % majorStep == 0
-            let tickTop: CGFloat = 16
-            let tickHeight: CGFloat = isMajor ? 34 : 16
+            let tickTop: CGFloat = 16 * scale
+            let tickHeight: CGFloat = (isMajor ? 34 : 16) * scale
             let opacity: Double = inRange
                 ? (isMajor ? 0.95 : 0.35)
                 : (isMajor ? 0.28 : 0.12)
@@ -161,15 +166,15 @@ struct PomodoroDialPicker: View {
             ctx.stroke(
                 path,
                 with: .color(.white.opacity(opacity)),
-                lineWidth: isMajor ? 2.5 : 1.2
+                lineWidth: (isMajor ? 2.5 : 1.2) * scale
             )
             
             if isMajor && inRange {
                 ctx.draw(
                     Text("\(i)")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(.system(size: 13 * scale, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.9)),
-                    at: CGPoint(x: xPos, y: tickTop + tickHeight + 4),
+                    at: CGPoint(x: xPos, y: tickTop + tickHeight + 4 * scale),
                     anchor: .top
                 )
             }

@@ -17,6 +17,7 @@ struct OnboardingNotificationsView: View {
             Image(systemName: "bell.badge.fill")
                 .font(.system(size: 64, weight: .semibold))
                 .symbolRenderingMode(.hierarchical)
+                .onboardingLoop(.wiggle, rest: 1.6)
                 .onboardingPop(delay: 0.05)
             
             Text("Stay on track")
@@ -77,7 +78,7 @@ struct OnboardingNotificationsView: View {
         }
     }
     
-    private func benefitRow(_ title: String, _ subtitle: String, delay: Double) -> some View {
+    private func benefitRow(_ title: LocalizedStringKey, _ subtitle: LocalizedStringKey, delay: Double) -> some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.title3)

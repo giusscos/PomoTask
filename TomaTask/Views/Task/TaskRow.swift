@@ -13,6 +13,13 @@ struct TaskRow: View {
     private var totalFocusTime: Int { task.maxDuration * task.repetition }
     private var categoryEmoji: String { task.category.emoji }
     private let maxDots = 6
+
+    /// The session in progress for this timer, if any.
+    private var session: SessionTimerEngine? {
+        let sessions = ClassicSessions.shared
+        guard sessions.taskID == task.persistentModelID, let engine = sessions.engine, engine.hasProgress else { return nil }
+        return engine
+    }
     
     var body: some View {
         HStack(spacing: 12) {
@@ -31,10 +38,17 @@ struct TaskRow: View {
                     
                     Spacer()
                     
-                    Text("\(totalFocusTime) min")
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.tint)
+                    if let session {
+                        Label(session.formattedTime, systemImage: session.isRunning ? "play.fill" : "pause.fill")
+                            .font(.caption.weight(.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(.tint)
+                    } else {
+                        Text("\(totalFocusTime) min")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.tint)
+                    }
                 }
                 
                 HStack(spacing: 2) {

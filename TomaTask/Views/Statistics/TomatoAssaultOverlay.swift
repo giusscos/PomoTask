@@ -82,6 +82,16 @@ final class TomatoAssaultView: UIView {
     private let tomatoCoral = UIColor(red: 0.92, green: 0.38, blue: 0.36, alpha: 1)
     private let stemGreen = UIColor(red: 0.35, green: 0.55, blue: 0.28, alpha: 1)
 
+    /// Time between throws: a full month still lands within about three seconds.
+    static func throwInterval(count: Int) -> Double {
+        min(0.2, 2.4 / Double(max(count, 1)))
+    }
+
+    /// When the last tomato has landed.
+    static func lastImpact(count: Int) -> Double {
+        0.08 + Double(max(count - 1, 0)) * throwInterval(count: count) + 0.5
+    }
+
     func play(targets: [DayCellFrame], stageBounds: CGRect) {
         playGeneration += 1
         let generation = playGeneration
@@ -101,8 +111,9 @@ final class TomatoAssaultView: UIView {
             y: stageBounds.maxY - 12
         )
 
+        let interval = Self.throwInterval(count: sorted.count)
         for (index, target) in sorted.enumerated() {
-            let delay = 0.08 + Double(index) * 0.2
+            let delay = 0.08 + Double(index) * interval
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self, self.playGeneration == generation else { return }
                 self.launchTomato(
@@ -114,7 +125,7 @@ final class TomatoAssaultView: UIView {
             }
         }
 
-        let finishDelay = 0.08 + Double(sorted.count) * 0.2 + 1.4
+        let finishDelay = Self.lastImpact(count: sorted.count) + 0.4
         DispatchQueue.main.asyncAfter(deadline: .now() + finishDelay) { [weak self] in
             guard let self, self.playGeneration == generation else { return }
             self.onFinished?()
